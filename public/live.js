@@ -29,6 +29,6 @@ export function merge(list, op) {
 /** 同期の様子を、画面に出す1行にする。ago には、これまでに開いたことのある端末の種類が入る。閉じている端末があっても、会話はサーバーで進むので問題はない。 */
 export const whoText = (who = {}, ago = {}) => {
   const open = Object.keys(who), away = Object.keys(ago).filter(k => !who[k]);
-  if (away.length) return `同期しています。${away.join('と')}は閉じていても、開けば続きが出ます`;
+  if (away.length) return `同期しています(${away.join('と')}は閉じています)`;
   return open.length > 1 ? '同期中: ' + open.join('、') : `${open[0] === 'パソコン' ? 'スマホ' : 'パソコン'}で開くと、同じ続きが出ます`;
 };

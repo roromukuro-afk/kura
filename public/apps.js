@@ -1,6 +1,7 @@
 // Kuraが作ったアプリ(1枚のHTML)を、Kuraの中で動かす。アプリは /frame の中に閉じ込め、頼まれたことだけをここで代わりに行う
 import { generate } from './agent.js';
 import { get, post } from './api.js';
+import { dress } from './looks.js';
 
 export const isApp = name => /\.html?$/i.test(name);
 const ASKS = 30, MINUTE = 6; // 1回開いている間にAIへ聞ける回数と、1分あたりの回数。止まらないアプリが枠を使い切らないため
@@ -18,7 +19,7 @@ export async function appFrame(name, html, { onError = () => {} } = {}) {
   };
   const hear = async e => {
     if (e.source !== frame.contentWindow) return; if (!frame.isConnected) return removeEventListener('message', hear); const m = e.data || {};
-    if (m.kind === 'ready' && !opened) { opened = true; say({ kind: 'open', html, data: saved?.data ? JSON.parse(saved.data) : {} }); }
+    if (m.kind === 'ready' && !opened) { opened = true; say({ kind: 'open', html: dress(html), data: saved?.data ? JSON.parse(saved.data) : {} }); }
     if (m.kind === 'save') { const data = JSON.stringify(m.data || {}); if (data.length > 200000) return onError('覚えておける量(20万字)を超えました'); await post('appdata/' + encodeURIComponent(name), { data }).catch(x => onError('覚えられませんでした: ' + x.message)); }
     if (m.kind === 'error') onError(m.text);
     if (m.kind === 'call' && Object.hasOwn(work, m.what)) work[m.what](m).then(text => say({ kind: 'answer', id: m.id, text }), x => say({ kind: 'answer', id: m.id, error: x.message }));

@@ -1,3 +1,4 @@
+import { DESIGN, forScreen } from './looks.js';
 import { get, patch, post, raw, readStream, uid } from './api.js';
 import { mindText, orderText, reactText, relevant, saidText, textsText } from './mind.js';
 import { isCode, lensText, madeFiles, mineFor, mirror, usesLens, wholeOf } from './mirror.js';
@@ -29,9 +30,10 @@ const AGENT_TOOLS = [...CHAT_TOOLS,
   fn('set_plan', '作業計画を画面に表示・更新する', { steps: { type: 'array', items: { type: 'object', properties: { text: S('手順'), done: { type: 'boolean' } }, required: ['text', 'done'] } } }, ['steps']),
   fn('serp_explore', '検索結果ページを分析する。順位、関連する質問、関連語、検索候補、上位ページの見出し構成を返す', { query: S('検索語') }, ['query']),
   fn('run_js', 'JavaScriptを隔離環境で実行する。計算・集計・検証に使う。通信は不可。returnかconsole.logで結果を返す', { code: S('コード') }, ['code']),
-  fn('write_file', '成果物をファイルとして保存する。同名なら新しい版になる', { name: S('拡張子つきの名前。文書は .md、Wordを頼まれたら .docx、表は .csv、Excelを頼まれたら .xlsx、スライドやPowerPointを頼まれたら .pptx'), content: S('全文。.md と .docx はMarkdownで、.csv と .xlsx はカンマ区切りで書く。.pptx はMarkdownで、最初に「# 発表の題」と次の行に副題、1枚ごとに「## 見出し」、中身は短い箇条書き3〜5個か表、最後に「メモ:」の行を置いて話す内容を書く。アプリを頼まれたら .html で、1つのファイルに全部入れる。Kuraの中でそのまま動き、スマホの幅375pxでも使えるようにする。外のファイル、CDN、画像、fetch は使えない。localStorage に入れたものは、スマホとPCで同じになる。AIの力が要るアプリでは await kura.ask("頼む文") で答えの文字が返る。自分で作った道具は await kura.tool("name", {引数}) で使える。見出しは、その1枚で言いたいことにする(画面からWord、Excel、PowerPointとして保存できる)'), mode: { type: 'string', enum: ['overwrite', 'append'], description: '既定は overwrite。長い内容は append で分けて足す' } }, ['name', 'content']),
+  fn('write_file', '成果物をファイルとして保存する。同名なら新しい版になる', { name: S('拡張子つきの名前。文書は .md、Wordを頼まれたら .docx、表は .csv、Excelを頼まれたら .xlsx、スライドやPowerPointを頼まれたら .pptx'), content: S('全文。.md と .docx はMarkdownで、.csv と .xlsx はカンマ区切りで書く。.pptx はMarkdownで、最初に「# 発表の題」と次の行に副題、1枚ごとに「## 見出し」、中身は短い箇条書き3〜5個か表、最後に「メモ:」の行を置いて話す内容を書く。アプリを頼まれたら .html で、1つのファイルに全部入れる。Kuraの中でそのまま動く。外のファイル、CDN、画像、fetch は使えない。localStorage に入れたものは、スマホとPCで同じになる。AIの力が要るアプリでは await kura.ask("頼む文") で答えの文字が返る。自分で作った道具は await kura.tool("name", {引数}) で使える。見出しは、その1枚で言いたいことにする(画面からWord、Excel、PowerPointとして保存できる)'), mode: { type: 'string', enum: ['overwrite', 'append'], description: '既定は overwrite。長い内容は append で分けて足す' } }, ['name', 'content']),
   fn('write_section', '長い文書の1章を、調べた材料をもとに詳しく書いてファイルの末尾に足す。レポートや長文は、構成を決めてから章ごとにこれを使う', { name: S('ファイル名'), heading: S('章の見出し'), brief: S('この章で書くこと、使う事実と出典、全体の中での役割') }, ['name', 'heading', 'brief']),
   fn('edit_file', '保存済みファイルの一部だけを直す。全文を書き直さずに済むので、直しはこれを使う', { name: S('ファイル名'), from: S('いまのファイルにある、直したい部分をそのまま写す。1か所に決まる長さにする'), to: S('直したあとの部分。消すときは空にする') }, ['name', 'from', 'to']),
+  fn('try_app', '作った .html のアプリを、本物のブラウザで開いて確かめる。スマホとパソコンの幅で開き、steps のとおりに押し、出た誤り、測って分かる失敗、画面を見た人からの直す所を返す。アプリを作ったら、また直したら、必ず使う', { name: S('ファイル名'), steps: { type: 'array', items: { type: 'object', properties: { on: S('押す所、または入れる所に出ている文字'), put: S('入れる文字。押すだけなら書かない') }, required: ['on'] }, description: '試す操作。一番よくする操作を、実際の順に1〜5個' } }, ['name']),
   fn('read_file', '保存済みファイルの最新版を読む', { name: S('名前') }, ['name']),
   fn('list_files', '保存済みファイルの一覧を見る'),
 ];
@@ -86,7 +88,7 @@ const INSIDE = 'サイトの中を探すときは、web_search ではなく';
 /** 依頼の中で、作業する場所として名前が出たサイト。 */
 export const sitesIn = text => (/https?:\/\/\S+/.test(text) ? [] : [...new Set((String(text).match(/(?<![@\w./-])(?:[a-z0-9-]+\.)+(?:com|jp|org|net|io|dev|info|edu|gov|co|tv|me|app|ai)(?![\w@-])/gi) || []).map(h => h.toLowerCase()))].slice(0, 3));
 // はっきり作業と分かる頼み方。「書いてって言われた」「開いてたら」のような話の途中の言葉は除く
-const NOT = '(?![いるたっと]|も(?!ら))', WORK = new RegExp([`(アプリ|ツール|道具|ゲーム|ホームページ|プログラム)[^。\\n]{0,24}(作っ|作成し|覚え)て${NOT}`, `(サイト|ページ|HP)(を|の中|内|で).{0,16}(開い|操作し|見に行っ|探し|調べ|検索し)て${NOT}`, `(レポート|論文|記事|スライド|パワポ|PowerPoint|企画書|報告書|計画書|資料).{0,24}(書い|作っ|作成し|仕上げ|まとめ|用意し)て${NOT}`, `調べ.{0,24}(まとめ|比べ|比較し|一覧にし|表にし)て${NOT}`, `比較して${NOT}`, '比較表', '出典(つき|付き|を付け)', '徹底的に(調べ|調査)', '詳しく調べ', '(Word|ワード|Excel|エクセル|PowerPoint|パワーポイント|パワポ|CSV|ファイル)(で|に)(して|保存|作|書|ほし|欲し|した|出|まとめ)', `(集計|グラフに|シミュレーション)して${NOT}`, `([2-9２-９]|[二三四五六七八九十])(つ|件|個|社|冊|本|か所|箇所).{0,14}(調べ|探し|集め)て${NOT}`].join('|'), 'i');
+const NOT = '(?![いるたっと]|も(?!ら))', WORK = new RegExp([`アプリ「[^」]+」.{0,60}(直し|変え|足し|付け)て${NOT}`, `(アプリ|ツール|道具|ゲーム|ホームページ|プログラム)[^。\\n]{0,24}(作っ|作成し|覚え)て${NOT}`, `(サイト|ページ|HP)(を|の中|内|で).{0,16}(開い|操作し|見に行っ|探し|調べ|検索し)て${NOT}`, `(レポート|論文|記事|スライド|パワポ|PowerPoint|企画書|報告書|計画書|資料).{0,24}(書い|作っ|作成し|仕上げ|まとめ|用意し)て${NOT}`, `調べ.{0,24}(まとめ|比べ|比較し|一覧にし|表にし)て${NOT}`, `比較して${NOT}`, '比較表', '出典(つき|付き|を付け)', '徹底的に(調べ|調査)', '詳しく調べ', '(Word|ワード|Excel|エクセル|PowerPoint|パワーポイント|パワポ|CSV|ファイル)(で|に)(して|保存|作|書|ほし|欲し|した|出|まとめ)', `(集計|グラフに|シミュレーション)して${NOT}`, `([2-9２-９]|[二三四五六七八九十])(つ|件|個|社|冊|本|か所|箇所).{0,14}(調べ|探し|集め)て${NOT}`].join('|'), 'i');
 /** おまかせのとき、会話で返すか作業として進めるか。迷うものは会話で始め、足りなければAIが途中で作業に切り替える。 */
 export const decide = text => ((sitesIn(text).length && /開|見て|調べ|探|検索|確認|操作|並べ|一覧/.test(text)) || WORK.test(text) ? 'agent' : 'chat');
 // 用件でも本人の文章が要る頼み方。自分のこと、自分が書いたもの、自分の言葉で誰かに出す文面、意見を聞くもの
@@ -211,6 +213,11 @@ async function runTool(name, a, ctx) {
     }
     case 'write_file': if (a.mode === 'append') a.content = ((await get('files/' + encodeURIComponent(a.name)))?.content || '') + a.content;
       await post('files/' + encodeURIComponent(a.name), { content: a.content, conv }, signal); hooks.file(a.name); return `保存しました: ${a.name} (${a.content.length}字)`;
+    case 'try_app': {
+      const at = ctx.rows.findLastIndex(r => r.role === 'user'), round = ctx.rows.slice(at + 1).filter(r => r.role === 'tool' && r.meta.name === 'try_app' && r.meta.args?.name === a.name).length + 1; hooks.phase('アプリを開いて確かめています');
+      const r = await post('stage', { name: a.name, steps: a.steps, ask: ctx.rows[at]?.content || '', round }, signal); ctx.extra = { shots: r.shots, ok: r.ok };
+      return r.text + (r.ok ? '\n\nこのまま渡せます。' : round >= 3 ? '\n\n誤りが残っているときだけ直してください。見た目の直しは、ここまでで終わりにします。' : '\n\n妥当な所を edit_file で直し、もう一度 try_app で確かめてください。大きく組み直すほうが早いときは write_file で書き直してください。');
+    }
     case 'edit_file': {
       const f = await get('files/' + encodeURIComponent(a.name)), from = String(a.from || ''), n = f && from ? f.content.split(from).length - 1 : 0; if (!f) return 'エラー: そのファイルはありません';
       if (n !== 1) return n ? `エラー: from と同じ部分が${n}か所あります。前後を含めて、1か所に決まるように長く写してください` : 'エラー: from がファイルの中に見つかりません。read_file で今の中身を確かめて、そのまま写してください';
@@ -324,6 +331,11 @@ export async function generate(req, { signal, onText = () => {}, onThink = () =>
   return { ...out, think: think.trim(), text: full.replace(/^\s*<think>[\s\S]*?<\/think>\s*/, '') };
 }
 
+/** 作るか直すかしたのに、まだ開いて確かめていないアプリの名前。3回見たものは、もう開かない。 */
+export function untried(rows) {
+  const last = {}; let n = 0; for (const r of rows) { const name = r.meta?.args?.name || ''; if (r.role !== 'tool' || !/\.html?$/i.test(name)) continue; if (r.meta.name === 'try_app') { last[name] = false; n++; } else if (['write_file', 'edit_file'].includes(r.meta.name) && !r.content.startsWith('エラー')) last[name] = true; }
+  return n < 3 && Object.keys(last).find(k => last[k]) || '';
+}
 const isWork = c => !['my_reasoning', 'recall', 'remember', 'think_together', 'start_work'].includes(c.function.name);
 
 /** 1回の発言に対する処理全体。rows は会話の全行で、ここで追記・保存する。 */
@@ -345,7 +357,7 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
   // 人の話では、議論で返した言葉を組で全部渡す。議論のときは、これまでの議論を両方の言葉ごと通しで渡す。相手がどう答え直し、本人が先へ進んだかまで学ぶため
   const tail = [saidText(mine.said), reacts, orders], join = l => l.filter(Boolean).join('\n\n');
   const own = join([textsText(mine.texts.filter(t => !t.ai || t.near || !t.ready)), pairsText(mine.pairs), ...tail]), flow = join([textsText(mine.texts), debatesText(mine.debates), ...tail]);
-  const names = mode === 'agent' && web ? sitesIn(text) : [], plain = { role: 'system', content: systemPrompt({ mode, web, harness, memory, auto, depth }) + (names.length ? `\n\n今回は、次のサイトの中での作業を頼まれています。最初に browse で開いてください: ${names.map(h => `https://${h}/`).join(' ')}` : '') }, system = { ...plain, content: [plain.content, own && OWN, own].filter(Boolean).join('\n\n') };
+  const names = mode === 'agent' && web ? sitesIn(text) : [], plain = { role: 'system', content: systemPrompt({ mode, web, harness, memory, auto, depth }) + (mode === 'agent' && makes(text) && forScreen(text) ? '\n\n' + DESIGN : '') + (names.length ? `\n\n今回は、次のサイトの中での作業を頼まれています。最初に browse で開いてください: ${names.map(h => `https://${h}/`).join(' ')}` : '') }, system = { ...plain, content: [plain.content, own && OWN, own].filter(Boolean).join('\n\n') };
   // はっきりした用件には、本人の文章を渡さない。関係のない質問のたびに外へ送らず、返事も速くなる。迷うときは渡す
   const theme = !!rows[from].meta?.theme, chatty = theme || maybeTalk(text) || (retorts(text) && !!rows.slice(0, from).findLast(r => r.role === 'assistant' && r.content)?.meta?.talk); let errand = mode === 'agent' || !chatty; const about = needsMine(text) || mine.texts.some(t => t.near), base = () => (errand && !about ? plain : system);
   const before = rows.slice(Math.max(0, from - 2), from).filter(r => ['user', 'assistant'].includes(r.role) && r.content).map(r => `${r.role === 'user' ? '利用者' : 'AI'}: ${r.content.slice(-500)}`).join('\n');
@@ -397,6 +409,9 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
     const light = split && worked, messages = [light ? plain : base(), ...toWire(rows)]; // 途中の作業には、本人の文章を送らない
     if (step === max) messages.push({ role: 'user', content: '手順の上限に達しました。ここまでの成果と残った作業をまとめてください。' });
     out = await generate({ messages, model: light ? undefined : sticky, ...(make && { make }), light, talk: mode === 'chat', think: light || (make && step > 0) ? 'medium' : think, ...(!light && { wait: think === 'max' ? 60 : 40 }), ...(step < max && { tools }) }, light ? { signal, onThink: hooks.think, onModel: hooks.model } : opts);
+    // 画面のあるアプリは、開いて確かめるまで終わらせない。作ったAIが忘れていたら、ここで代わりに開く
+    const shown = !out.tool_calls.length && step < max && untried(rows.slice(from + 1));
+    if (shown) out = { ...out, tool_calls: [{ id: 'call_' + uid().slice(0, 8), type: 'function', function: { name: 'try_app', arguments: JSON.stringify({ name: shown }) } }], provider: 'kura' };
     if (!out.tool_calls.length || step === max) {
       if (light) {
         hooks.phase('回答をまとめています');

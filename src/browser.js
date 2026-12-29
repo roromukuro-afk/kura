@@ -170,6 +170,12 @@ export async function browse(env, { conv, action, ...a }, local) {
   } finally { c.close(); }
 }
 
+/** 1回だけ使う画面を開く。閉じるまでの時間を、無料枠から数える。 */
+export async function openPage(env) {
+  const s = {}, { c } = await connect(env, s);
+  return { c, async close() { c.close(); if (env.LOCAL_CDP) await fetch(`${env.LOCAL_CDP}/json/close/${s.id}`).catch(() => {}); else await env.BROWSER?.closeSession(s.id).catch(() => {}); await spend(env, Date.now() - s.since); } };
+}
+
 /** 作業が終わったら画面を閉じ、使った時間を数える。 */
 export async function closeBrowser(env, conv) {
   const key = 'browser:' + conv, row = await env.DB.prepare('SELECT value FROM kv WHERE key=?').bind(key).first(); if (!row) return;

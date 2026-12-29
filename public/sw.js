@@ -1,5 +1,5 @@
-const CACHE = 'kura-v44';
-const SHELL = ['/', '/app.js', '/agent.js', '/mind.js', '/mirror.js', '/apps.js', '/interpret.js', '/docs.js', '/live.js', '/listen.js', '/slides.js', '/extra.js', '/fix.js', '/graph.js', '/paper.js', '/study.js', '/think.js', '/api.js', '/md.js', '/office.js', '/talk.js', '/temper.js', '/themes.js', '/pairs.js', '/past.js', '/voice.js', '/call.js', '/pcm.js', '/style.css', '/manifest.webmanifest', '/icon-192.png'];
+const CACHE = 'kura-v45';
+const SHELL = ['/', '/app.js', '/agent.js', '/mind.js', '/mirror.js', '/apps.js', '/looks.js', '/interpret.js', '/docs.js', '/live.js', '/listen.js', '/slides.js', '/extra.js', '/fix.js', '/graph.js', '/paper.js', '/study.js', '/think.js', '/api.js', '/md.js', '/office.js', '/talk.js', '/temper.js', '/themes.js', '/pairs.js', '/past.js', '/voice.js', '/call.js', '/pcm.js', '/style.css', '/manifest.webmanifest', '/icon-192.png'];
 addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())));
 addEventListener('fetch', e => {

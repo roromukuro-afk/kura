@@ -31,7 +31,7 @@ export function extraViews({ el, btn, p, h2, ask, status, show, save, copy, show
       const text = area.value.replace(/\r/g, ''); if (!text.trim()) return area.focus(); if (text.length > 30000) throw new Error('一度に直せるのは3万字までです。分けて貼ってください');
       out.replaceChildren(p('読んでいます(30秒ほどかかることがあります)')); try { draw(text, await findFixes(text, { onStep: (i, n) => { if (n > 1) out.replaceChildren(p(`読んでいます(${i}/${n})`)); } })); } catch (e) { out.replaceChildren(); throw e; }
     }, 'primary');
-    return [p('誤字、助詞、ねじれなど、直したほうがよい所だけを示します。言いたいことや書き方は変えません。押して選んだ所のほかは、一字も変わりません。'), area, el('div', { className: 'row' }, go, 'またはファイルから', file), p('文章は、Googleなどの無料のAIに送って読ませます。提供元の改善に使われることがあるので、出したくない名前や事情は消してから貼ってください。Kuraには残しません。Wordの原稿は、文字だけを読みます(書式は残りません)。', 'note'), out];
+    return [p('誤字やねじれなど、直したほうがよい所だけを示します。選んだ所のほかは、一字も変えません。'), area, el('div', { className: 'row' }, go, 'またはファイルから', file), p('Googleなどの無料のAIに送ります。提供元の改善に使われることがあるので、出したくない名前や事情は消してください。Kuraには残しません。', 'note'), out];
   }
 
   /* ---- 復習 ---- */
@@ -61,8 +61,8 @@ export function extraViews({ el, btn, p, h2, ask, status, show, save, copy, show
     if (making) { const m = making; making = null; setTimeout(() => make(m.title, m.text).catch(showError)); }
     return [stage, ...(decks.length ? [h2('問題のまとまり'), el('ul', { className: 'list' }, ...decks.map(l => el('li', {}, el('strong', { textContent: l[0].title }), p(`${l.length}問、次は${l.some(c => c.due <= now) ? '今日' : day(Math.min(...l.map(c => c.due)))}`, 'note'), el('details', { className: 'note' }, el('summary', { textContent: '問題と答えを見る' }), el('ol', {}, ...l.map(c => el('li', {}, c.q, el('br'), el('span', { textContent: c.a }))))),
       el('div', { className: 'row' }, btn('全部を通して解く', () => run(l)), btn('消す', async () => { if (await ask(`「${l[0].title}」の${l.length}問を消します。元に戻せません。`, { yes: '消す' })) { await del('cards/' + l[0].deck); await reload(); } }, 'danger')))))] : []),
-      h2('資料から問題を作る'), p('資料を渡すと、大事な所を問題にします。1日後、3日後、1週間後と、忘れたころにまた出します。答えの元になった資料の言葉も一緒に出るので、合っているかを自分で確かめられます。会話に付けた資料や、録音を文字にしたものの横にも「問題を作る」が出ます。'),
-      el('div', { className: 'row' }, name), area, el('div', { className: 'row' }, btn('問題を作る', () => make(name.value.trim(), area.value), 'primary'), 'またはファイルから', file), p('資料は、Googleなどの無料のAIに送って読ませます。作るときだけで、復習では送りません。', 'note')];
+      h2('資料から問題を作る'), p('大事な所を問題にして、1日後、3日後、1週間後と、忘れたころにまた出します。'),
+      el('div', { className: 'row' }, name), area, el('div', { className: 'row' }, btn('問題を作る', () => make(name.value.trim(), area.value), 'primary'), 'またはファイルから', file), p('作るときだけ、Googleなどの無料のAIに送ります。', 'note')];
   }
   return { views: { fix, study }, quizFrom: (title, text) => { making = { title, text }; return show('study'); } };
 }

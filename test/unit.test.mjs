@@ -457,7 +457,7 @@ test('開いてよいのは、出てきたURLと、出てきたサイトの入�
 test('同期の様子を1行で示す', async () => {
   const { whoText } = await import('../public/live.js');
   assert.equal(whoText({ スマホ: 1, パソコン: 2 }, { スマホ: 0, パソコン: 0 }), '同期中: スマホ、パソコン');
-  assert.equal(whoText({ パソコン: 1 }, { パソコン: 0, スマホ: 200 }), '同期しています。スマホは閉じていても、開けば続きが出ます');
+  assert.equal(whoText({ パソコン: 1 }, { パソコン: 0, スマホ: 200 }), '同期しています(スマホは閉じています)');
   assert.equal(whoText({ パソコン: 1 }, { パソコン: 0 }), 'スマホで開くと、同じ続きが出ます');
 });
 test('Geminiの考えた内容を、本文と分ける', async () => {
@@ -706,3 +706,15 @@ test('アプリや道具を作る頼みは、作業として始める', async ()
 });
 
 test('作る仕事を見分ける', async () => { const { makes } = await import('../public/agent.js'); for (const t of ['家計簿アプリを作って', '地震のデータを取れる道具を作って覚えて', 'アプリ「地震.html」を直して。出た誤り: x', 'CSVを集計するPythonのコードを書いて']) assert.ok(makes(t), t); for (const t of ['商店街の歴史のレポートを書いて', '明日の天気を調べて', 'このアプリの評判をまとめて']) assert.ok(!makes(t), t); });
+
+test('見た目の土台: 頼まれたときだけ入り、確かめていないアプリを見つける', async () => {
+  const { dress, APP_CSS, forScreen, JUDGE } = await import('../public/looks.js'), { untried } = await import('../public/agent.js');
+  const plain = '<!doctype html><head><style>a{}</style></head>'; assert.equal(dress(plain), plain);
+  const on = dress('<head><link rel="stylesheet" href="kura.css"></head>'); assert.ok(on.includes('<style>' + APP_CSS) && !on.includes('<link'));
+  assert.ok(!/gradient|box-shadow/.test(APP_CSS)); assert.equal(APP_CSS.split('{').length, APP_CSS.split('}').length);
+  assert.ok(forScreen('家計のアプリを作って') && forScreen('地震.html を直して') && !forScreen('関数を書いて')); assert.ok(JUDGE({ ask: 'x', name: 'y', round: 2, steps: 0, facts: '' }).includes('最大3つ'));
+  const row = (name, file, content = '保存しました') => ({ role: 'tool', content, meta: { name, args: { name: file } } });
+  assert.equal(untried([row('write_file', 'a.html')]), 'a.html'); assert.equal(untried([row('write_file', 'a.md')]), ''); assert.equal(untried([row('write_file', 'a.html', 'エラー: だめ')]), '');
+  assert.equal(untried([row('write_file', 'a.html'), row('try_app', 'a.html')]), ''); assert.equal(untried([row('write_file', 'a.html'), row('try_app', 'a.html'), row('edit_file', 'a.html')]), 'a.html');
+  assert.equal(untried([row('write_file', 'a.html'), ...Array(3).fill([row('try_app', 'a.html'), row('edit_file', 'a.html')]).flat()]), '');
+});

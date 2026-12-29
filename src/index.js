@@ -85,6 +85,7 @@ export async function route(req, env, url, local) {
     }
     case 'POST render': return json(await render(env, need(body.url, 'url'), local));
     case 'POST browse': return json(await browse(env, { ...body, conv: need(body.conv, 'conv') }, local));
+    case 'POST stage': return json(await (await import('./stage.js')).tryApp(env, { name: need(body.name, 'name'), steps: body.steps, ask: String(body.ask || ''), round: Number(body.round) || 1 }, local));
     case 'POST recall': return json(await recall(env, body));
 
     case 'GET conversations': {
