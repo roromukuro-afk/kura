@@ -1,0 +1,17 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>アプリ</title>
+<script>
+// Kuraが作ったアプリを動かす場所。別の出どころとして扱われ、Kuraの会話、記憶、ログインには触れない。外との通信もできない(_headers の決まり)
+// できるのは、覚えておくこと(localStorage)と、kura.ask、kura.tool を親の画面に頼むことだけ
+addEventListener('message', function first(e) {
+  if (e.source !== parent || e.data?.kind !== 'open') return; removeEventListener('message', first);
+  const mem = Object.assign(Object.create(null), e.data.data), tell = m => parent.postMessage(m, '*'); let timer = 0, n = 0; const wait = {};
+  const keep = () => { clearTimeout(timer); timer = setTimeout(() => tell({ kind: 'save', data: { ...mem } }), 400); };
+  const store = { getItem: k => (String(k) in mem ? mem[String(k)] : null), setItem: (k, v) => { mem[String(k)] = String(v); keep(); }, removeItem: k => { delete mem[String(k)]; keep(); }, clear: () => { for (const k in mem) delete mem[k]; keep(); }, key: i => Object.keys(mem)[i] ?? null, get length() { return Object.keys(mem).length; } };
+  const call = (what, a) => new Promise((ok, no) => { const id = ++n; wait[id] = [ok, no]; tell({ kind: 'call', id, what, ...a }); });
+  const set = () => { for (const k of ['localStorage', 'sessionStorage']) Object.defineProperty(window, k, { value: store, configurable: true }); Object.defineProperty(window, 'kura', { value: Object.freeze({ ask: q => call('ask', { q: String(q) }), tool: (name, args) => call('tool', { name: String(name), args: args || {} }) }), configurable: true }); };
+  const hear = m => { if (m.source !== parent || m.data?.kind !== 'answer' || !wait[m.data.id]) return; const [ok, no] = wait[m.data.id]; delete wait[m.data.id]; m.data.error ? no(new Error(m.data.error)) : ok(m.data.text); };
+  const oops = m => tell({ kind: 'error', text: String(m).slice(0, 300) });
+  document.open(); set(); addEventListener('message', hear); addEventListener('error', m => oops(m.message)); addEventListener('unhandledrejection', m => oops(m.reason?.message || m.reason)); document.write(e.data.html); document.close();
+});
+parent.postMessage({ kind: 'ready' }, '*');
+</script></html>

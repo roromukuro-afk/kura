@@ -1,0 +1,18 @@
+{
+  "name": "kura",
+  "main": "src/main.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+  "vars": { "GOOGLE_CLIENT_ID": "" }, // Googleログインを使うときだけ書く
+  "durable_objects": { "bindings": [{ "name": "RUNNER", "class_name": "Runner" }, { "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Runner"] }, { "tag": "v2", "new_sqlite_classes": ["Hub"] }],
+  "ai": { "binding": "AI" }, // 無料プランの1日10,000単位の範囲。超えると止まるだけで課金はされない
+  "browser": { "binding": "BROWSER" }, // 無料プランは1日10分まで。超えると止まるだけで課金はされない
+  "version_metadata": { "binding": "VERSION" }, // 公開した版の番号。開いたままの古い画面を新しくするのに使う
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    // preview_database_id はPC内で動かすときのデータの置き場所
+    { "binding": "DB", "database_name": "kura", "database_id": "ここに自分のdatabase_id", "preview_database_id": "00000000-0000-0000-0000-000000000000" }
+  ]
+}

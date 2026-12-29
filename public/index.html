@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; connect-src 'self' wss://generativelanguage.googleapis.com; manifest-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#1b2a49">
+<title>Kura</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside id="side">
+  <div class="brand"><img src="/icon-192.png" alt="" width="34" height="34"><span>Kura</span></div>
+  <p id="who" role="status"></p>
+  <button id="new" class="new">新しい会話</button>
+  <nav aria-label="画面">
+    <button data-view="mind">私の推論</button>
+    <button data-view="schedules">予約</button>
+    <button data-view="interpret">通訳</button>
+    <button data-view="study">復習</button>
+    <button data-view="search">検索の調査</button>
+    <button data-view="extensions">拡張</button>
+    <button data-view="memory">記憶</button>
+    <button data-view="harness">思考の型</button>
+    <button data-view="files">ファイル</button>
+    <button data-view="guide">使い方</button>
+    <button data-view="settings">設定</button>
+  </nav>
+  <input id="find" type="search" placeholder="過去の会話を探す" aria-label="過去の会話を探す">
+  <ul id="convs"></ul>
+</aside>
+<div id="shade" hidden></div>
+<main>
+  <header>
+    <button id="menu" aria-label="メニューを開く">☰</button>
+    <h1 id="title">新しい会話</h1>
+    <span id="status" role="status"></span>
+    <button id="paper" type="button" hidden title="両方の言葉を、そのまま文書にします">Wordで保存</button>
+  </header>
+  <section id="chat">
+    <div id="log"></div>
+    <form id="composer">
+      <ul id="attached" hidden></ul>
+      <div id="voice" hidden><div id="level"></div><video id="voice-view" muted playsinline hidden></video><p id="voice-state" role="status"></p><div class="row"><button id="voice-act" type="button" class="primary"></button><button id="voice-cam" type="button" hidden>カメラで見せる</button><button id="voice-deep" type="button" hidden>じっくり考えて返す</button><button id="voice-end" type="button">会話を終える</button></div></div>
+      <textarea id="input" rows="1" placeholder="メッセージを書く" aria-label="メッセージ"></textarea>
+      <div class="controls">
+        <button id="attach" type="button">資料</button><button id="mic" type="button">音声入力</button><button id="talk" type="button">声で会話</button><input id="pick" type="file" multiple hidden accept="image/*,audio/*,.m4a,.pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv,.json">
+        <button id="more" type="button" aria-expanded="false">詳しい設定</button>
+        <select id="mode" class="opt" aria-label="モード"><option value="auto">モード: おまかせ</option><option value="chat">モード: チャット</option><option value="agent">モード: エージェント</option></select>
+        <select id="depth" class="opt" aria-label="考える深さ"><option value="auto">考える: 自動</option><option value="fast">考える: 速く</option><option value="deep">考える: 深く</option></select>
+        <label class="tog opt"><input type="checkbox" id="web" checked><span>Web検索</span></label>
+        <select id="harness" class="opt" aria-label="思考の型"></select>
+        <select id="model" class="opt" aria-label="AIモデル"></select>
+        <button id="send" type="submit">送信</button>
+      </div>
+    </form>
+  </section>
+  <section id="view" hidden></section>
+</main>
+<dialog id="dialog"><form method="dialog"><div id="dialog-body"></div><menu><button value="no" id="dialog-no">やめる</button><button value="yes" id="dialog-yes" class="primary">続ける</button></menu></form></dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

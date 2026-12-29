@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>sandbox</title>
+<script>
+// 通信できない隔離環境。無限ループでも止められるよう、さらに別スレッドで動かす
+const boot = `const out=[];const show=v=>{try{return typeof v==='string'?v:JSON.stringify(v,(k,x)=>typeof x==='bigint'?String(x):x,1)??String(v)}catch{return String(v)}};
+for(const k of ['log','info','warn','error'])console[k]=(...a)=>out.push(a.map(show).join(' '));
+onmessage=async e=>{let r;try{r=await (new (Object.getPrototypeOf(async function(){}).constructor)(e.data))();if(r!==undefined)out.push('=> '+show(r))}catch(x){out.push('エラー: '+x)}postMessage(out.join('\\n').slice(0,20000))}`;
+addEventListener('message', e => {
+  if (e.source !== parent) return;
+  const w = new Worker(URL.createObjectURL(new Blob([boot], { type: 'text/javascript' })));
+  const done = text => { clearTimeout(t); w.terminate(); parent.postMessage({ id: e.data.id, text }, '*'); };
+  const t = setTimeout(() => done('エラー: 10秒で時間切れ'), 10000);
+  w.onmessage = m => done(m.data);
+  w.onerror = m => done('エラー: ' + m.message);
+  w.postMessage(e.data.code);
+});
+parent.postMessage({ ready: true }, '*');
+</script>

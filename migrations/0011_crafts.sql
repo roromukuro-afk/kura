@@ -1,0 +1,2 @@
+-- Kuraが自分で作った道具。hosts は読みに行ってよい相手、sample は作ったときに試した引数。試して動いたものだけが入る
+CREATE TABLE crafts (name TEXT PRIMARY KEY, title TEXT NOT NULL, about TEXT NOT NULL, args TEXT NOT NULL, hosts TEXT NOT NULL, code TEXT NOT NULL, sample TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, uses INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, updated INTEGER NOT NULL);
