@@ -704,3 +704,5 @@ test('アプリや道具を作る頼みは、作業として始める', async ()
   for (const t of ['水やりを記録できるアプリを作って', '川の水位をいつでも調べられる道具を作って、試して', '割り勘アプリを作ってほしい']) assert.equal(decide(t), 'agent', t); for (const t of ['アプリを作ったことある？', 'この道具の使い方を教えて', '友達がアプリを作ってるらしい', 'アプリって作っても使わなくなるよね']) assert.equal(decide(t), 'chat', t);
   assert.equal(craftTool([]), null); assert.equal(craftTool({ last: 1 }), null); const f = craftTool([{ name: 'iss', title: '宇宙ステーション', about: '今の位置', args: [], enabled: 1 }, { name: 'off', title: '止めた', about: 'x', args: [], enabled: 0 }]).function; assert.match(f.description, /iss 宇宙ステーション/); assert.ok(!f.description.includes('止めた'));
 });
+
+test('作る仕事を見分ける', async () => { const { makes } = await import('../public/agent.js'); for (const t of ['家計簿アプリを作って', '地震のデータを取れる道具を作って覚えて', 'アプリ「地震.html」を直して。出た誤り: x', 'CSVを集計するPythonのコードを書いて']) assert.ok(makes(t), t); for (const t of ['商店街の歴史のレポートを書いて', '明日の天気を調べて', 'このアプリの評判をまとめて']) assert.ok(!makes(t), t); });

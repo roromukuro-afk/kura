@@ -92,6 +92,8 @@ export const decide = text => ((sitesIn(text).length && /開|見て|調べ|探|�
 // 用件でも本人の文章が要る頼み方。自分のこと、自分が書いたもの、自分の言葉で誰かに出す文面、意見を聞くもの
 const MINE = /(私|わたし|僕|ぼく|俺|おれ|自分|うち)(の|が|は|も|って|なら|らし|に|を)|エッセイ|日記|作文|書いた|渡した|前に(言|話|書|送)|覚えて(る|い)|返事|返信|文面|メッセージ|LINE|手紙|年賀状|スピーチ|志望|自己(PR|紹介|分析)|感想(?!カード|欄|用紙)|意見(?!箱|欄|書|交換)|考え(を|が|は|に)|(どう|と)思|らしく|口調|文体/;
 export const needsMine = text => MINE.test(text);
+/** 道具、アプリ、プログラムを作る、直す仕事か。 */
+export const makes = text => /(アプリ|ツール|道具|ゲーム|ホームページ|プログラム|スクリプト|コード|関数|\.html?|\.js|\.py)[\s\S]{0,80}(作っ|作成|書い|直し|修正|覚え|追加し|変え)/.test(text);
 /** 本人を分析して、型や傾向にまとめている文か。 */
 export const sizesUp = t => /(利用者|あなた|この人|本人)(の|は|が)[^。\n]{0,80}(姿勢|傾向|パターン|タイプ|特徴|一貫して|キーワード)/.test(t);
 const START_WORK = fn('start_work', '会話での回答から、作業に切り替える。サイトを開いて中で探したり並べ替えたりする、いくつもの情報を調べて比べる、長い文書を書く、文書や表のファイルを作る、データを集計するなど、今ある道具では足りないときに使う。すぐ答えられる質問や、短い文面を考えるだけのときは使わない');
@@ -359,7 +361,8 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
   const opts = { signal, onText: hooks.text, onThink: hooks.think, onModel: hooks.model };
   let sticky = model, lastSig = '', repeats = 0, out, worked = did.some(r => r.meta.tool_calls.some(isWork));
   // 賢いモデルの無料枠は1日の回数が少ない。最初の判断と最後の回答に使い、途中の作業は軽いモデルに任せる
-  const split = !model && !(depth === 'deep' && mode === 'chat'), think = { fast: 'low', deep: 'max' }[depth] || 'high';
+  // 道具やアプリ、プログラムを作る仕事は、途中の1手ごとに正しさが要る。最初から最後まで賢いAIに任せる(make)
+  const make = mode === 'agent' && makes(text), split = !make && !model && !(depth === 'deep' && mode === 'chat'), think = { fast: 'low', deep: 'max' }[depth] || 'high';
   const keep = t => (t ? { think: t.slice(-6000) } : {});
   // 深く考えるときは、最初に必ず別々のAIの考えを集める。途中で落ちても二度は集めない
   if (depth === 'deep' && !rows.slice(from + 1).some(r => r.meta.name === 'think_together')) {
@@ -393,7 +396,7 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
     await hooks.alive?.();
     const light = split && worked, messages = [light ? plain : base(), ...toWire(rows)]; // 途中の作業には、本人の文章を送らない
     if (step === max) messages.push({ role: 'user', content: '手順の上限に達しました。ここまでの成果と残った作業をまとめてください。' });
-    out = await generate({ messages, model: light ? undefined : sticky, light, talk: mode === 'chat', think: light ? 'medium' : think, ...(!light && { wait: think === 'max' ? 60 : 40 }), ...(step < max && { tools }) }, light ? { signal, onThink: hooks.think, onModel: hooks.model } : opts);
+    out = await generate({ messages, model: light ? undefined : sticky, ...(make && { make }), light, talk: mode === 'chat', think: light || (make && step > 0) ? 'medium' : think, ...(!light && { wait: think === 'max' ? 60 : 40 }), ...(step < max && { tools }) }, light ? { signal, onThink: hooks.think, onModel: hooks.model } : opts);
     if (!out.tool_calls.length || step === max) {
       if (light) {
         hooks.phase('回答をまとめています');

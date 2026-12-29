@@ -173,6 +173,7 @@ export async function chat(env, local, body, signal) {
   const cooling = async () => (await env.DB.prepare('SELECT key, until FROM cooldown WHERE until > ?').bind(Date.now()).all()).results, soon = rows => Object.fromEntries(rows.map(r => [r.key, r.until]));
   const ranked = rank(models, { model, light: light && !steady, avoid, talk: talk || steady }).filter(m => !exclude.includes(m.id) && (!only || m.id === only) && (!vision || ['gemini', 'local', 'gpt'].includes(m.provider)));
   if (!light && !model && messages.some(m => typeof m.content === 'string' && m.content.includes('<!--lens-->'))) ranked.sort((a, b) => usesLens(b.id) - usesLens(a.id)); // 手がかりがある仕事は、使いこなせるAIに先に頼む
+  if (body.make && !light && !model) ranked.sort((a, b) => usesLens(b.id) - usesLens(a.id));
   const mine = models.find(m => m.id === avoid)?.provider; // 点検は、別の会社のAIがいるときだけ頼む
   if (other && mine) for (let i = ranked.length; i--;) if (ranked[i].provider === mine) ranked.splice(i, 1);
   const errors = [], toolCost = tools ? estimate(tools) : 0;
