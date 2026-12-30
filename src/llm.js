@@ -18,7 +18,8 @@ const FIXED = {
 // 無料枠はモデルごとに別(2026-12-25にAI Studioで確認): Gemini 4と3.8/3.6は各20回/日、3.5 Flash Liteは500回/日
 // GPTは、本人のChatGPTの契約でつないだときだけ候補に入る(src/gpt.js)。上限は本人がChatGPTで使う分と共通なので、途中の軽い作業(LIGHT)では、いちばん軽いlunaを控えにするだけにする
 const SMART = ['gemini-helium', 'gemini-4-hydrogen', 'z-ai/glm-5.3:free', 'gpt-6.3-astra', 'gpt-6.2-sol', 'openai/gpt-oss-120b', '@cf/openai/gpt-oss-120b', 'gemini-3.5-flash-lite', '@cf/zai-org/glm-4.7-flash', 'gemini-3.8-flash', 'gemini-3.6-flash']; // 3.8と3.6は返事が始まらないことが多いので最後
-const LIGHT = ['gemini-3.5-flash-lite', '@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gpt-6-luna'];
+// glm-4.7-flash は、考えすぎて返事が空になることが多い(2026-12-30の点検16回で5回。gpt-oss-120b は0回)ので、gpt-ossのあとにする
+const LIGHT = ['gemini-3.5-flash-lite', 'openai/gpt-oss-120b', '@cf/openai/gpt-oss-120b', '@cf/zai-org/glm-4.7-flash', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gpt-6-luna'];
 
 // じっくり考えるとき(deep)に頼む、筋を追えるAI。無料枠はそれぞれ別で各20回/日。3.6は返事が始まらないと見て後回しにしていたが、22〜28秒待てば答える(2026-12-25に実測)。3.8は90秒待っても始まらなかったので入れない
 // GLM-5.3 は OpenRouter のキーがあるときだけ(1日50回)。Geminiが2つとも始まらないときの替わり。議論での出来は、まだ測っていない

@@ -8,7 +8,7 @@ import { KINDS, applyOps, recall } from './memory.js';
 import { readStream } from '../public/api.js';
 import { dropFile, hearFile, hearPart, openFile, putChunk, videoId, watch } from './media.js';
 import { STATUSES, addCases, think } from './mind.js';
-import { listPaths, nextPath, pickPaths, savePaths, usedPaths } from './paths.js';
+import { fitPaths, listPaths, nextPath, pickPaths, savePaths, usedPaths } from './paths.js';
 import { pickMine } from './mine.js';
 import { addPairs, nextLesson, progress, startLessons } from './pairs.js';
 import { next as nextCard } from '../public/study.js';
@@ -146,7 +146,7 @@ export async function route(req, env, url, local) {
     case 'POST think': return json(await think(env, body));
     // 考えの道筋(src/paths.js)
     case 'GET paths': return json(await listPaths(env));
-    case 'POST paths': if (id === 'next') return json(await nextPath(env)); if (id === 'pick') return json(await pickPaths(env, body.text)); if (id === 'used') { await usedPaths(env, body.ids); return json({ ok: true }); } return json(await savePaths(env, body));
+    case 'POST paths': if (id === 'next') return json(await nextPath(env)); if (id === 'pick') return json(await pickPaths(env, body.text)); if (id === 'fit') return json(await fitPaths(env, body.text)); if (id === 'used') { await usedPaths(env, body.ids); return json({ ok: true }); } return json(await savePaths(env, body));
     case 'PATCH paths': if (!['active', 'off'].includes(body.status)) throw new HttpError(400, 'status が違います'); await run('UPDATE paths SET status=? WHERE id=?', body.status, need(id, 'id')); return json({ ok: true });
     case 'POST mine': return json(await pickMine(env, body)); // 出来上がったものに関わる、本人の言葉
     case 'GET cases': return json(await all('SELECT * FROM cases ORDER BY n DESC LIMIT 1000'));

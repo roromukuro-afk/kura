@@ -52,4 +52,10 @@ export async function pickPaths(env, text) {
   const a = await judge(env, `# 今の話\n${String(text || '').slice(0, 3000)}\n\n# 考えの道筋が要る場面\n${all.slice(0, 300).map((p, i) => `道筋${i + 1}: ${p.when}`).join('\n')}`, all.slice(0, 300).map((_, i) => `今の話は、道筋${i + 1}が要る場面と同じ形をしているか`)).catch(() => null);
   return a ? all.slice(0, 300).map((p, i) => [a[i], p]).sort((x, y) => y[0] - x[0]).slice(0, MOST).map(x => x[1]) : all.slice(0, FEW);
 }
+/** 作業の結論を確かめるときに使う道筋。形がはっきり合うものだけを2つまで。見分けられなければ、何も渡さない。 */
+export async function fitPaths(env, text) {
+  const all = (await listPaths(env)).filter(p => p.status === 'active').slice(0, 300); if (!all.length) return [];
+  const a = await judge(env, `# 頼まれた仕事と、できた答えの結論\n${String(text || '').slice(0, 6000)}\n\n# 考えの道筋が要る場面\n${all.map((p, i) => `道筋${i + 1}: ${p.when}`).join('\n')}`, all.map((_, i) => `この答えの結論は、道筋${i + 1}で確かめると、抜けや誤りが見つかりそうな形をしているか`)).catch(() => null);
+  return a ? all.map((p, i) => [a[i], p]).filter(x => x[0] >= 0.6).sort((x, y) => y[0] - x[0]).slice(0, 2).map(x => x[1]) : [];
+}
 export const usedPaths = (env, ids) => env.DB.prepare('UPDATE paths SET uses=uses+1 WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([].concat(ids || []).slice(0, 10))).run();

@@ -59,7 +59,7 @@ export const whole = s => (s.length <= 1500 ? s : `${s.slice(0, 750)}\n…(長�
 /** 会話の中で、その場では組にならなかった議論を拾う。turns は、本人が答えに返している発言の番号(messages の n)。 */
 export async function catchUp(conv, messages, turns, opts) {
   const done = new Set((await get('pairs?src=' + encodeURIComponent('c:' + conv))).map(p => p.turn)); let added = 0;
-  for (const n of turns.filter(n => !done.has(n)).slice(0, 4)) {
+  for (const n of turns.filter(n => !done.has(n)).slice(0, 12)) {
     const i = messages.findIndex(m => m.n === n), before = messages.slice(0, i).findLast(m => m.role === 'assistant' && m.content); if (i < 1 || !before) continue;
     const said = before.content, items = sentences(said).length > 8 ? await align({ said, reply: messages[i].content }, opts).catch(() => null) : null;
     await post('pairs', { src: 'c:' + conv, turn: n, who: 'Kura', items: (items || [{ part: whole(said), reply: messages[i].content }]) }); added++;

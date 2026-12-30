@@ -3,6 +3,8 @@ import { get, patch, post, raw, readStream, uid } from './api.js';
 import { mindText, orderText, reactText, relevant, saidText, textsText } from './mind.js';
 import { isCode, lensText, madeFiles, mineFor, mirror, usesLens, wholeOf } from './mirror.js';
 import { catchUp, pairsText } from './pairs.js';
+import { testText } from './paths.js';
+import { unfounded } from './facts.js';
 import { maybeTalk, retorts, talk } from './talk.js';
 import { thinkTogether } from './think.js';
 
@@ -266,10 +268,33 @@ export function extensionTool(list) {
     { extension: S('extension の値'), tool: S('tool の値'), args: { type: 'object', description: '道具に渡す値' } }, ['extension', 'tool', 'args']);
 }
 
-const CHECK = `あなたは別のAIの作業を点検する係です。依頼と回答を比べ、依頼されたのに果たされていないこと、根拠のない断定、計算や日付の矛盾だけを探してください。好みや書き方には触れないこと。
+const slim = ({ id, title, kata, when, steps, stance, reached, quotes }) => ({ id, title, kata, when, steps, stance, reached, quotes });
+/** 点検の返事が合格か。「不合格」「合格ではありません」の中の「合格」を拾うと、指摘を捨ててしまう(2026-12-30に見つけた)。合格と書いたあとに、結論の崩れを書いてくることもある。 */
+export const passed = text => { const head = text.replace(/[*_#\s]/g, '').slice(0, 40); return /合格/.test(head) && !/不合格|合格(では|とは|に(は|至)|でき)/.test(head) && !/結論\**[:：]/.test(text); };
+export const CHECK = `あなたは別のAIの作業を点検する係です。依頼と回答を比べ、依頼されたのに果たされていないこと、根拠のない断定、計算や日付の矛盾だけを探してください。好みや書き方には触れないこと。
 結論を急いで、ほかにありうる説明を見落としているときや、推測を事実のように書いているときも指摘する。
 記録に無い作業を、したように書いているとき(例: そのサイトを操作した記録が無いのに「〜で検索した結果」と書く)も指摘する。
+いちばん大事なのは、利用者が決めたいことに答える結論が、依頼と記録と回答にある材料から本当に言えるか。言えないなら、どの材料と合わないかを最初に書く。
+依頼と記録と回答にある材料と、道具で確かめられることだけで直せるように書く。手元にない資料、出どころ、調査、数字、日付を足せとは求めない。それが無いと言い切れないときは「〜が分からないので、そこまでは言えないと書く」とする。頼まれていない項目、章立て、分析も求めない。
 果たされていれば「合格」とだけ書く。足りなければ、何をすれば満たせるかを3つまで、短い箇条書きで書く。`;
+const LOOSE = /目安|例え?ば|例[:：)）]|提案|仮に/;
+/** 点検のあとの書き直しに、材料に無い数字が3つ以上増えていたら、1度だけ直させる。それでも消えなければ、書き直す前の答えに、点検で見つかったことを添えて返す。 */
+export async function grounded(out, done, rows, { text, base, facts = [], hooks, signal, run }) {
+  const at = done.findLastIndex(r => r.role === 'check'), check = done[at]; if (!check || !out.text || done.some(r => ['write_file', 'edit_file'].includes(r.meta?.name)) || isCode(out.text, [])) return out;
+  const known = [...facts, ...rows.map(r => r.content), text, new Date().toLocaleDateString('ja-JP')].join('\n'), odd = unfounded(out.text, known); if (odd.length < 3) return out;
+  hooks.phase?.('元の材料に無い数字が混ざっていないか、確かめています'); hooks.restart?.();
+  const next = await run([base(), ...toWire(rows), { role: 'assistant', content: out.text }, { role: 'user', content: `この答えの中の次の数字は、依頼にも、前の回答案にも、道具の結果にも無く、計算しても出てきません: ${odd.slice(0, 30).join('、')}\n\n事実のように書いたものは消し、必要なら「〜が分からない」と書いてください。提案や例として出した数なら、その行に「目安」と書いてください。ほかの所は変えず、答えの全体だけを書いてください。` }]).catch(e => { if (signal?.aborted || e.name === 'AbortError') throw e; return null; });
+  if (next?.text.trim() && unfounded(next.text.split('\n').filter(l => !LOOSE.test(l)).join('\n'), known).length < 3) return { ...out, ...next, tool_calls: [], think: [out.think, next.think].filter(Boolean).join('\n\n') };
+  const draft = check.content.split('# 回答案\n')[1]?.split(/\n\n# (?:足りないところ|依頼した本人が引っかかりそうな所)\n|\n\n妥当な指摘だけを/)[0]; if (!draft) return out;
+  const kept = `${draft}\n\n---\n点検で見つかったこと(材料が足りず、まだ直せていません)\n${check.meta?.found || ''}`; hooks.restart?.(); hooks.text?.(kept); return { ...out, text: kept };
+}
+/** 点検で見つかった所を、書いたAIに直させる文。「根拠を示せ」という指摘に応えようとして、無い数字や調査を作ることがあった(2026-12-30の測定)ので、材料に無いものは、無いと書かせる。 */
+export const repair = ({ text, short, eye, files, code }) => `[自動点検] 次の回答案には足りないところがあります。\n\n# 回答案\n${text}${short ? `\n\n# 足りないところ\n${short}` : ''}${eye ? `\n\n# 依頼した本人が引っかかりそうな所\n${eye}` : ''}\n\n妥当な指摘だけを、必要なら道具を使って確かめて直し、最終回答を完全な形で書いてください。${files ? 'ファイルの直しは edit_file を使い、実際に直してください。' : ''}${code ? (files ? 'ファイルに入れたコードを、答えに貼り直さないでください。' : 'コードは、直したあとの全体を示してください。') + 'run_js が使えて動かせる部分があれば、動かして確かめてください。頼まれていない機能は足さないでください。' : ''}
+- 数字、日付、期間、調査や集計の結果、行った作業は、依頼と回答案にあるもの、道具で確かめたもの、そこから計算したものだけを書く。仮の数字や例の数字も作らない
+- 指摘に応えるための材料が無いときは、作らずに、何が分からないかを1文で書く。「分からない」で終わらせず、次に何を見れば決められるかを1つ、具体的に書く
+- 結論が材料から言えないなら、言える所まで結論を変える
+- 直すのは指摘された所だけ。長さと形は回答案に合わせ、頼まれていない表や章を足さない
+今ある正しい内容は減らさないでください。点検があったことや、本人の考え方には触れないでください。`;
 
 export function systemPrompt({ mode, web, harness, memory, auto, depth }) {
   const mem = memory?.memories?.length ? memory.memories.map(m => `- ${m.text}${m.basis === 'inferred' ? '(推測・未確認)' : ''}`).join('\n') : '(まだありません)';
@@ -397,7 +422,7 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
     if (r === null) errand = true;
     if (r) {
       if (r.used?.length) post('paths/used', { ids: r.used.map(p => p.id) }).catch(() => {});
-      return save('assistant', r.text, { ...(r.think && { think: r.think, digest: r.think }), ...(r.kind && { kind: r.kind }), ...(r.how && { how: true }), model: r.model, ...(r.sources?.length && { sources: r.sources }), ...(r.used?.length && { paths: r.used.map(({ id, title, kata, when, steps, stance, reached, quotes }) => ({ id, title, kata, when, steps, stance, reached, quotes })) }), talk: true, used: memory?.memories?.length || 0, past: memory?.past?.length || 0 });
+      return save('assistant', r.text, { ...(r.think && { think: r.think, digest: r.think }), ...(r.kind && { kind: r.kind }), ...(r.how && { how: true }), model: r.model, ...(r.by && { by: r.by }), ...(r.sources?.length && { sources: r.sources }), ...(r.used?.length && { paths: r.used.map(slim) }), talk: true, used: memory?.memories?.length || 0, past: memory?.past?.length || 0 });
     }
     hooks.restart?.();
   }
@@ -429,10 +454,13 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
       if (careful || picks.length) {
         hooks.phase(careful ? '別のAIが点検しています' : 'あなたが引っかかりそうな所を見直しています');
         const log = rows.slice(from + 1).filter(r => r.role === 'tool').map(r => `- ${r.meta.name}: ${r.content.slice(0, 700).replace(/\s+/g, ' ')}`).join('\n').slice(-14000);
-        const [seen, view] = await Promise.all([careful ? generate({ light: true, avoid: out.model, other: true, think: 'medium', messages: [{ role: 'user', content: `${CHECK}\n\n# 依頼\n${text}\n\n# 行った作業の記録(抜粋)\n${log}\n\n# 回答\n${out.text.slice(0, 12000)}` }] }, { signal }).catch(e => { if (e.name === 'AbortError') throw e; return null; }) : null, mirror({ ask: text, draft: whole, picks }, { signal })]);
-        const short = seen && !/合格/.test(seen.text.slice(0, 40)) && seen.text.trim(), eye = view.notes.join('\n');
+        // 結論を壊す役には、本人の考えの進め方のうち、合うものだけを渡す。書く前に渡すと、軽いAIは頼みごとを曲げた(2026-12-30の測定)
+        const ways = careful ? await post('paths/fit', { text: `${text}\n\n${out.text.slice(0, 5000)}` }, signal).catch(e => { if (e.name === 'AbortError') throw e; console.warn('道筋', e.message); return []; }) : [];
+        const [seen, view] = await Promise.all([careful ? generate({ light: true, avoid: out.model, other: true, think: 'medium', messages: [{ role: 'user', content: `${CHECK}${testText(ways)}\n\n# 依頼\n${text}\n\n# 行った作業の記録(抜粋)\n${log}\n\n# 回答\n${out.text.slice(0, 12000)}` }] }, { signal }).catch(e => { if (e.name === 'AbortError') throw e; return null; }) : null, mirror({ ask: text, draft: whole, picks }, { signal })]);
+        const short = seen && !passed(seen.text) && seen.text.trim(), eye = view.notes.join('\n'), broke = short && /結論\**[:：]|壊してみる/.test(short) ? ways : [];
+        if (broke.length) post('paths/used', { ids: broke.map(p => p.id) }).catch(() => {});
         if (short || eye) {
-          await save('check', `[自動点検] 次の回答案には足りないところがあります。\n\n# 回答案\n${out.text}${short ? `\n\n# 足りないところ\n${short}` : ''}${eye ? `\n\n# 依頼した本人が引っかかりそうな所\n${eye}` : ''}\n\n妥当な指摘だけを、必要なら道具を使って確かめて直し、最終回答を完全な形で書いてください。${files.length ? 'ファイルの直しは edit_file を使い、実際に直してください。' : ''}${code ? (files.length ? 'ファイルに入れたコードを、答えに貼り直さないでください。' : 'コードは、直したあとの全体を示してください。') + 'run_js が使えて動かせる部分があれば、動かして確かめてください。頼まれていない機能は足さないでください。' : ''}今ある正しい内容は減らさないでください。点検があったことや、本人の考え方には触れないでください。`, { model: seen?.model || out.model, found: [short, eye].filter(Boolean).join('\n\n'), ...(view.used.length && { mirror: view.used }), ...keep(out.think) });
+          await save('check', repair({ text: out.text, short, eye, files: files.length, code }), { model: seen?.model || out.model, found: [short, eye].filter(Boolean).join('\n\n'), ...(view.used.length && { mirror: view.used }), ...(broke.length && { paths: broke.map(slim) }), ...keep(out.think) });
           hooks.restart(); worked = true; continue;
         }
         if (seen) out.checked = seen.model;
@@ -461,7 +489,8 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
   }
   // 聞かれていないのに、本人の文章や考え方を分析してまとめた返事は出さない。本人の文章なしで答え直す
   if (mode === 'chat' && base() === system && !needsMine(text) && sizesUp(out.text)) { hooks.restart?.(); errand = true; out = await generate({ think, talk: true, wait: 40, messages: [plain, ...toWire(rows)] }, opts); }
-  const answer = out.text, meta = { ...(mode === 'agent' && { mode }), ...keep(out.think), model: out.model, checked: out.checked || rows.slice(from + 1).find(r => r.role === 'check')?.meta.model, ...((m => m && { mirror: m })(rows.slice(from + 1).find(r => r.role === 'check')?.meta.mirror)), ...(lens.length && usesLens(out.model) && { lens: lens.map(r => ({ part: r.part.slice(-300), title: r.kind === 'text' ? r.title : '', reply: r.reply.slice(0, 400) })) }), own: base() === system ? mine.texts.length : 0, used: memory?.memories?.length || 0, past: memory?.past?.length || 0 };
+  out = await grounded(out, rows.slice(from + 1), rows, { text, base, facts: [...(memory?.memories || []).map(m => m.text), ...(memory?.past || []).map(p => p.content)], hooks, signal, run: messages => generate({ think: 'medium', wait: 40, messages }, opts) });
+  const answer = out.text, meta = { ...(mode === 'agent' && { mode }), ...keep(out.think), model: out.model, checked: out.checked || rows.slice(from + 1).find(r => r.role === 'check')?.meta.model, ...((m => m && { mirror: m })(rows.slice(from + 1).find(r => r.role === 'check')?.meta.mirror)), ...((p => p && { paths: p })(rows.slice(from + 1).find(r => r.role === 'check')?.meta.paths)), ...(lens.length && usesLens(out.model) && { lens: lens.map(r => ({ part: r.part.slice(-300), title: r.kind === 'text' ? r.title : '', reply: r.reply.slice(0, 400) })) }), own: base() === system ? mine.texts.length : 0, used: memory?.memories?.length || 0, past: memory?.past?.length || 0 };
   return save('assistant', answer, meta);
 }
 
@@ -490,7 +519,9 @@ export async function learn(conv) {
 - 1件1文、日本語で書く。予約や見張りを入れたこと自体は、別の所に残っているので取り出さない
 - 日付が関わるなら絶対日付で書く(今日は${new Date().toLocaleDateString('ja-JP')})
 
-もう1つ、番号の付いた利用者の発言のうち、議論の返しになっているものの番号を debates に入れる。議論の返しとは、直前のAIの答えの中身に対して、本人が意見、疑問、反論、訂正を言っているもの。頼みごと、お礼、次の用件、気持ちの話は入れない
+もう1つ、番号の付いた利用者の発言のうち、本人の考えが出ている返しの番号を debates に入れる。議論に限らない
+- 入れる: 直前のAIの答えや作ったものに対して、意見、疑問、反論、訂正を言っているもの。直しの頼みでも、理由、見方、何を良しとするかが入っているもの。気持ちや出来事の話でも、なぜそう思うか、何が引っかかるかを言っているもの
+- 入れない: 考えの入っていない頼みごと(「短くして」「もう1回」)、お礼、次の用件、「はい」「それで」だけの返し、家族や生い立ちの話
 JSONだけを出力。なければ空の配列にする。形式: {"memories":[{"kind":"preference","text":"…","basis":"stated","replaces":null}],"debates":[2]}
 
 # 既存の記憶
@@ -500,7 +531,7 @@ ${memories.map((m, i) => `${i + 1}. [${m.kind}] ${m.text}`).join('\n') || 'な�
 ${part.join('\n\n')}`;
   const { text } = await generate({ messages: [{ role: 'user', content: prompt }], light: true });
   const { memories: items = [], debates = [] } = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  await catchUp(conv, messages, [].concat(debates).map(n => asked[n - 1]).filter(Boolean)).catch(e => console.warn('pair', e.message)); // その場で組にならなかった議論も、残さず学ぶ
+  await catchUp(conv, messages, [].concat(debates).map(n => asked[n - 1]).filter(Boolean)).catch(e => console.warn('pair', e.message)); // 普通に使う中での返しを、話の種類に関係なく、残さず材料にする
   const ops = items.map(o => ({ ...o, replaces: memories[Number(o.replaces) - 1]?.id }));
   return (await post('memories', { ops, conv, learned: part.last })).added;
 }

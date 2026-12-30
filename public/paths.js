@@ -39,14 +39,24 @@ export async function draw(opts) {
   return { src: job.src, list };
 }
 
+const way = (p, i) => `【${i + 1}】${p.kata ? `型: ${p.kata}\n` : ''}いつ: ${p.when}\n${p.steps.map((s, k) => `  ${k + 1}. ${s}`).join('\n')}${p.stance ? `\n大事にした基準: ${p.stance}` : ''}${p.reached ? `\n着いた結論: ${p.reached}` : ''}${p.quotes?.length ? `\n言葉: ${p.quotes.map(q => `「${q}」`).join(' ')}` : ''}`;
 /** 考えるAIに渡す分。使いこなせるAIにだけ渡す(src/llm.js の lensFor)。 */
 export const pathsText = list => (list.length ? `<!--path-->
 # 考えの道筋
 これまでの対話と文章の中で、考えが始まりから行き着く所まで、実際にどう進んだかの記録。今の話を考えるときの、自分の思考法、思考の型として使う。
 
-${list.map((p, i) => `【${i + 1}】${p.kata ? `型: ${p.kata}\n` : ''}いつ: ${p.when}\n${p.steps.map((s, k) => `  ${k + 1}. ${s}`).join('\n')}${p.stance ? `\n大事にした基準: ${p.stance}` : ''}${p.reached ? `\n着いた結論: ${p.reached}` : ''}${p.quotes?.length ? `\n言葉: ${p.quotes.map(q => `「${q}」`).join(' ')}` : ''}`).join('\n')}
+${list.map(way).join('\n')}
 <!--/path-->
 ` : '');
+/** 作業の点検で、結論を壊してみるときに渡す分。 */
+export const testText = list => (list.length ? `
+
+# もう1つの点検: 結論を壊してみる
+頼んだ本人は、次の進め方で答えを確かめる。この進め方を、今の答えのいちばん大事な結論に当てて、そのとおりにするとうまくいかない具体的な場面、または決めつけている所を探す。
+${list.map(way).join('\n')}
+- 見つかったら「結論: どこが、どんな場面で崩れるか。どう確かめ、どう直せばよいか」を1つだけ書く。見つからなければ書かない
+- その時の結論や好みを、今の仕事に当てはめない。頼まれたことを変えたり、減らしたり、段階を足したりする直しは書かない
+- 上の点検と、この点検の両方で何もなければ「合格」とだけ書く` : '');
 const HOW = (list, last) => `あなたはKura。利用者の話を、まず自分の頭で最後まで考え、それから返事をする。
 
 ${pathsText(list)}

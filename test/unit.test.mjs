@@ -215,6 +215,49 @@ test('本人の文章は最初の判断と最後の答えにだけ渡し、途�
     await runTurn({ rows: [], text: '人口を集計して', conv: 'c', title: 't', mode: 'agent', web: false, hooks: new Proxy({}, { get: () => () => () => {} }) }); assert.equal(sent.slice(n).some(s => s.includes('ひみつの文')), false); // 自分に関係のない作業には、一度も渡さない
   } finally { setTransport(null); }
 });
+test('作業の点検では、結論を壊す役にだけ、合う道筋を渡す。壊れたら作ったAIが直し、使った道筋を残す', async () => {
+  const { setTransport } = await import('../public/api.js'), { runTurn } = await import('../public/agent.js'), sent = [], saved = [], used = [], way = { id: 'w1', title: '甲', kata: '測り方を疑う', when: '数字で決めるとき', steps: ['何を測ったかを見る', '同じ数字になる別の場合を当てる'], stance: '', reached: '', quotes: ['それは何を測ったの'] };
+  const plan = { tool_calls: [{ index: 0, id: 'c1', function: { name: 'set_plan', arguments: '{"steps":[]}' } }] }, say = [plan, { content: '途中' }, { content: '1位の町がよい' }, { content: '不合格\n結論: 点数の内訳が違う場合に崩れる。内訳を確かめる' }, { content: '途中2' }, { content: '内訳を見ると、2位の町がよい' }];
+  setTransport(async (path, { body } = {}) => {
+    if (path === 'think') return Response.json({ texts: [], said: [], cases: [] }); if (path === 'paths/fit') { assert.match(body.text, /1位の町/); return Response.json([way]); } if (path === 'paths/used') { used.push(...body.ids); return Response.json({ ok: true }); }
+    if (/messages/.test(path) && body) saved.push(body); if (path !== 'chat') return Response.json({ list: [], last: 1 });
+    sent.push(body); const d = say[sent.length - 1]; return new Response(`data: ${JSON.stringify({ choices: [{ delta: d, finish_reason: d.tool_calls ? 'tool_calls' : 'stop' }] })}\n\n`, { headers: { 'x-model': 'm', 'x-provider': 'p' } });
+  });
+  try {
+    const row = await runTurn({ rows: [], text: '町を比べて表にして', conv: 'c', title: 't', mode: 'agent', web: false, hooks: new Proxy({}, { get: () => () => () => {} }) });
+    assert.equal(row.content, '内訳を見ると、2位の町がよい'); assert.deepEqual(sent.map(b => /結論を壊してみる/.test(JSON.stringify(b))), [false, false, false, true, false, false]); assert.match(JSON.stringify(sent[3]), /同じ数字になる別の場合を当てる/); assert.ok('avoid' in sent[3]);
+    assert.deepEqual(used, ['w1']); assert.equal(row.meta.paths[0].kata, '測り方を疑う'); assert.match(JSON.stringify(sent[5]), /内訳を確かめる/);
+  } finally { setTransport(null); }
+});
+test('点検は、手元にない資料を求めず、直すAIにも、無い数字を作らせない', async () => {
+  const { CHECK, repair } = await import('../public/agent.js');
+  assert.match(CHECK, /手元にない資料、出どころ、調査、数字、日付を足せとは求めない/); assert.match(CHECK, /結論が、依頼と記録と回答にある材料から本当に言えるか/);
+  const s = repair({ text: '甲がよい', short: '乙と合わない', eye: '', files: 0, code: false }); assert.match(s, /^\[自動点検\]/); assert.match(s, /甲がよい[\s\S]*乙と合わない/); assert.match(s, /作らずに、何が分からないか/); assert.doesNotMatch(s, /引っかかりそう|edit_file|run_js/);
+  const c = repair({ text: 'あ', short: '', eye: '長い', files: 1, code: true }); assert.match(c, /edit_file/); assert.match(c, /run_js/); assert.match(c, /引っかかりそうな所\n長い/); assert.doesNotMatch(c, /# 足りないところ/);
+});
+test('書き直しで増えた、材料に無い数字を見つける。計算で出る数は止めない', async () => {
+  const { unfounded } = await import('../public/facts.js'), known = '食パンを200円から160円に値下げし、1日50個から60個に増えた。Bは月990円で、通話は30秒22円、月に200分話す';
+  assert.deepEqual(unfounded('200円×50個で1日10,000円、160円×60個で9,600円。400円、4%の減り。30日なら12,000円の差です。\n400回分の8,800円がかかり、30秒22円なので合計9,790円です。', known + '\n8800'), []);
+  assert.deepEqual(unfounded('| 原価 | 110円/個 |\n| 廃棄 | 28個 |\n| 回答率 | 85.5% |', known), ['110', '28', '85.5']);
+  assert.deepEqual(unfounded('平均は37分、合計は185分です', '30,32,31,62,30分'), []);
+});
+test('点検のあとの書き直しで数字を作ったら、1度だけ直させ、だめなら前の答えに指摘を添える', async () => {
+  const { setTransport } = await import('../public/api.js'), { runTurn } = await import('../public/agent.js'), plan = { tool_calls: [{ index: 0, id: 'c1', function: { name: 'set_plan', arguments: '{"steps":[]}' } }] }, draft = '売れた数は50個から60個に増えたので成功です', made = '原価は110円、廃棄は28個、満足度は85%でした', sent = [];
+  const go = async last => { const say = [plan, { content: '途中' }, { content: draft }, { content: '不合格\n- 売上で比べる' }, { content: '途中2' }, { content: made }, ...last]; sent.length = 0;
+    setTransport(async (path, { body } = {}) => { if (path === 'think') return Response.json({ texts: [], said: [], cases: [] }); if (path === 'paths/fit') return Response.json([]); if (path !== 'chat') return Response.json({ list: [], last: 1 }); sent.push(body); const d = say[sent.length - 1]; return new Response(`data: ${JSON.stringify({ choices: [{ delta: d, finish_reason: d.tool_calls ? 'tool_calls' : 'stop' }] })}\n\n`, { headers: { 'x-model': 'm', 'x-provider': 'p' } }); });
+    return runTurn({ rows: [], text: 'パンを200円から160円に値下げした結果を表にして', conv: 'c', title: 't', mode: 'agent', web: false, hooks: new Proxy({}, { get: () => () => () => {} }) }); };
+  try {
+    let r = await go([{ content: '原価が分からないので、利益は言えません' }]); assert.equal(r.content, '原価が分からないので、利益は言えません'); assert.match(sent.at(-1).messages.at(-1).content, /110、28、85/); assert.equal(sent.length, 7);
+    r = await go([{ content: made }]); assert.ok(r.content.startsWith(draft)); assert.match(r.content, /点検で見つかったこと[\s\S]*売上で比べる/); assert.doesNotMatch(r.content, /110円/); assert.equal(sent.length, 7);
+    r = await go([{ content: '目安: 原価110円\n目安: 廃棄28個\n目安: 満足度85%' }]); assert.match(r.content, /^目安/);
+  } finally { setTransport(null); }
+});
+test('点検の「不合格」を、合格と読み違えない', async () => {
+  const { passed } = await import('../public/agent.js');
+  for (const ok of ['合格', '**合格**', '「合格」', '点検の結果、合格です。', '合格。計算も合っています']) assert.ok(passed(ok), ok);
+  for (const no of ['不合格\n- 売上を計算する', '**不合格**', '合格ではありません。', '合格とは言えません', '- 出どころを示す', '**合格** ***\n結論: 場面によって崩れる', '合格\n**結論**: 崩れる']) assert.ok(!passed(no), no);
+  assert.deepEqual(rank(['@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'gemini-3.5-flash-lite'].map(id => ({ id, provider: id.startsWith('@cf') ? 'cf' : id.startsWith('gem') ? 'gemini' : 'groq' })), { light: true, avoid: 'gemini-3.5-flash-lite' }).map(m => m.id), ['openai/gpt-oss-120b', '@cf/openai/gpt-oss-120b', '@cf/zai-org/glm-4.7-flash', 'gemini-3.5-flash-lite']);
+});
 test('ブラウザでは、読むための操作だけを通し、申し込みや個人情報の入力は止める', async () => {
   const { refuse } = await import('../src/browser.js'), search = { search: true, personal: false }, contact = { search: false, personal: true };
   const ok = [[{ label: '検索', submit: true, form: search }, { action: 'click' }], [{ label: '送信', submit: true, form: search }, { action: 'click' }], [{ label: 'ログイン方法について', link: true }, { action: 'click' }], [{ label: '次へ' }, { action: 'click' }], [{ label: 'キーワード', form: search }, { action: 'type', text: '仮説 推論', enter: true }]];
