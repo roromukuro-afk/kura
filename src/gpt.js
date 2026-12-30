@@ -4,7 +4,7 @@ import { HttpError, today } from './util.js';
 
 const TOKEN = 'https://auth.openai.com/api/accounts/oauth/token', API = 'https://api.openai.com/v1/responses', SELF = 'kura';
 // 1日に使う回数の上限。本人がChatGPTで使う分を残すため。luna はいちばん軽いモデルで、無料の軽いAIがどれも休んでいるときの控え
-export const GPT_CAP = { main: 80, luna: 150 };
+export const GPT_CAP = { main: 20, luna: 30 };
 const ALL = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6-luna'].map(id => ({ id, context: 200000, output: 32000 })), kind = id => (/luna/.test(id) ? 'luna' : 'main');
 
 const load = async env => { const r = await env.DB.prepare("SELECT value FROM kv WHERE key='chatgpt'").first(); return r ? JSON.parse(r.value) : null; };

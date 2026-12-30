@@ -2,7 +2,7 @@
 import { get } from './api.js';
 import { generate } from './agent.js';
 const FAMILIES = [
-  ['gpt-6.2-sol', '@cf/openai/gpt-oss-120b', 'openai/gpt-oss-120b'], ['qwen/qwen3.8-27b', '@cf/qwen/qwen3.8-27b'], ['gemini-3.5-flash-lite'], ['z-ai/glm-5.3:free', '@cf/zai-org/glm-4.7-flash'],
+  ['@cf/openai/gpt-oss-120b', 'openai/gpt-oss-120b'], ['qwen/qwen3.8-27b', '@cf/qwen/qwen3.8-27b'], ['gemini-3.5-flash-lite'], ['z-ai/glm-5.3:free', '@cf/zai-org/glm-4.7-flash'],
   ['nvidia/nemotron-3-ultra-550b-a55b:free'], ['@cf/mistralai/mistral-small-3.1-24b-instruct'], ['@cf/google/gemma-4-26b-a4b-it'], ['@cf/meta/llama-4-scout-17b-16e-instruct'],
 ];
 // 同じ問いでも、入り口を変えると別の可能性に気づきやすい。結論の向きは指定しない

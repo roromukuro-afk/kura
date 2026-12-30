@@ -1,5 +1,5 @@
 import { generate } from './agent.js';
-import { get, post, uid } from './api.js';
+import { post } from './api.js';
 import { whole } from './pairs.js';
 
 const parse = (text, open, close) => JSON.parse(text.slice(text.indexOf(open), text.lastIndexOf(close) + 1));
@@ -69,27 +69,3 @@ export function pickRelevant(sel, all) {
 }
 
 const GUESS = 'この状況を見て、本人がどう推論するかを予想してください。一番ありそうだと考える説明、その理由、捨てる可能性を、本人の立場で3〜5文で書いてください。予想であることの断りや前置きは不要です。';
-
-/** 状況を1つ作り、本人が答える前に2通りの予想を封をして用意する。片方は実例を見せ、片方は見せない。 */
-export async function newPractice() {
-  const past = await get('practices');
-  const { text } = await generate({ messages: [{ role: 'user', content: `人の推論の仕方を知るための場面を1つ作ってください。
-条件:
-- 日常、仕事、人間関係、社会のどれかで、少し引っかかる事実が2〜4個ある
-- 説明が複数成り立ち、正解が1つに決まらない。知識や計算では解けない
-- 人の気持ち、動機、文脈の読み方に個人差が出る
-- 150字以内。解釈や選択肢は書かず、最後は「何が起きていると思いますか」で終える
-場面の文章だけを出力。次と似た場面は避ける:
-${past.slice(0, 12).map(p => '- ' + p.situation.slice(0, 80)).join('\n') || 'なし'}` }] });
-  const situation = text.trim(), mind = await relevant(situation);
-  if (!mind.cases.length && !mind.texts.length) return { situation, cases: 0, total: mind.total };
-  // 差が記録の有無だけから生まれるよう、2つの予想は必ず同じモデルで作る
-  const a = await generate({ light: true, messages: [{ role: 'system', content: [textsText(mind.texts), mind.cases.length && mindText(mind)].filter(Boolean).join('\n\n') }, { role: 'user', content: `${situation}\n\n${GUESS}` }] });
-  const b = await generate({ model: a.model, messages: [{ role: 'user', content: `${situation}\n\n${GUESS}` }] });
-  if (a.model !== b.model) return { situation, cases: mind.cases.length };
-  return { situation, cases: mind.cases.length + mind.texts.length, mind: a.text, base: b.text };
-}
-export async function savePractice(p, { inference, reasons, rejected, limits }, closer = null) {
-  await post('practices/' + (p.id ||= uid()), { situation: p.situation, guess_mind: p.mind, guess_base: p.base, answer: inference, closer, cases: p.cases });
-  if (!p.saved) { await post('cases', { cases: [{ situation: p.situation, inference, reasons, rejected, limits, context: '練習用の架空の場面で、第三者として何が起きているかを推測した', source: 'practice' }] }); p.saved = true; }
-}

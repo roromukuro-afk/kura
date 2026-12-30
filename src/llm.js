@@ -17,12 +17,12 @@ const FIXED = {
 // 自動選択の優先順。ここに無い無料モデルは後ろに回る
 // 無料枠はモデルごとに別(2026-12-25にAI Studioで確認): Gemini 4と3.8/3.6は各20回/日、3.5 Flash Liteは500回/日
 // GPTは、本人のChatGPTの契約でつないだときだけ候補に入る(src/gpt.js)。上限は本人がChatGPTで使う分と共通なので、途中の軽い作業(LIGHT)では、いちばん軽いlunaを控えにするだけにする
-const SMART = ['gemini-helium', 'gpt-6.3-astra', 'gemini-4-hydrogen', 'gpt-6.2-sol', 'z-ai/glm-5.3:free', 'openai/gpt-oss-120b', '@cf/openai/gpt-oss-120b', 'gemini-3.5-flash-lite', '@cf/zai-org/glm-4.7-flash', 'gemini-3.8-flash', 'gemini-3.6-flash']; // 3.8と3.6は返事が始まらないことが多いので最後
-const LIGHT = ['gemini-3.5-flash-lite', '@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'gpt-6-luna', 'gemini-3.6-flash', 'gemini-3.8-flash'];
+const SMART = ['gemini-helium', 'gemini-4-hydrogen', 'z-ai/glm-5.3:free', 'gpt-6.3-astra', 'gpt-6.2-sol', 'openai/gpt-oss-120b', '@cf/openai/gpt-oss-120b', 'gemini-3.5-flash-lite', '@cf/zai-org/glm-4.7-flash', 'gemini-3.8-flash', 'gemini-3.6-flash']; // 3.8と3.6は返事が始まらないことが多いので最後
+const LIGHT = ['gemini-3.5-flash-lite', '@cf/zai-org/glm-4.7-flash', '@cf/openai/gpt-oss-120b', 'openai/gpt-oss-120b', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gpt-6-luna'];
 
 // じっくり考えるとき(deep)に頼む、筋を追えるAI。無料枠はそれぞれ別で各20回/日。3.6は返事が始まらないと見て後回しにしていたが、22〜28秒待てば答える(2026-12-25に実測)。3.8は90秒待っても始まらなかったので入れない
 // GLM-5.3 は OpenRouter のキーがあるときだけ(1日50回)。Geminiが2つとも始まらないときの替わり。議論での出来は、まだ測っていない
-const DEEP = ['gemini-helium', 'gpt-6.3-astra', 'gemini-4-hydrogen', 'z-ai/glm-5.3:free', 'gemini-3.6-flash'];
+const DEEP = ['gemini-helium', 'gemini-4-hydrogen', 'z-ai/glm-5.3:free', 'gemini-3.6-flash', 'gpt-6.3-astra'];
 // 会話の返事を書くAI。1分15回の上限に当たっても、日本語の弱いほかのAIに替えず、少し待って頼み直す(steady)
 const LITE = ['gemini-3.5-flash-lite'];
 
@@ -69,7 +69,7 @@ export async function listModels(env, local, keys) {
 
 // 人との会話では、Gemini 4が使えないとき、日本語の自然なFlash Liteを先に使う
 // 会話ではGLMを最後にする。日本語が不自然で、関係のない昔の議論を持ち込んだ(2026-12-26に確認)
-const TALK = [...SMART.filter(id => /^gpt-6|^gemini-(helium|4)/.test(id)), 'gemini-3.5-flash-lite', ...SMART.filter(id => !/^gpt-6|^gemini-(helium|4)|3\.5-flash-lite|glm-4/.test(id)), '@cf/zai-org/glm-4.7-flash'];
+const TALK = [...SMART.filter(id => /^gemini-(helium|4)/.test(id)), 'gemini-3.5-flash-lite', ...SMART.filter(id => !/^gemini-(helium|4)|3\.5-flash-lite|glm-4|^gpt/.test(id)), '@cf/zai-org/glm-4.7-flash', ...SMART.filter(id => /^gpt-/.test(id))];
 
 export function rank(models, { model, light, avoid, talk }) {
   const order = light ? LIGHT : talk ? TALK : SMART;
@@ -161,8 +161,16 @@ export const patience = ({ think, talk, wait }, hung = false) => (!hung && wait 
 export const waitDeep = (list, until, now, end) => { const ms = Math.min(...list.map(m => Math.max(until[`${m.provider}:${m.id}`] || 0, until[m.provider] || 0) - now)); return list.length && ms <= 60000 && now + Math.max(ms, 0) + 5000 < end ? Math.max(ms, 0) + 500 : 0; };
 
 const LENS = /\n*<!--lens-->[\s\S]*?<!--\/lens-->/g;
-/** 見方の手がかりを、使いこなせるAIにだけ渡す。ほかのAIには、その部分を抜いて渡す。 */
-export const lensFor = (messages, id) => messages.map(m => (typeof m.content === 'string' && m.content.includes('<!--lens-->') ? { ...m, content: usesLens(id) ? m.content.replace(/<!--\/?lens-->\n?/g, '') : m.content.replace(LENS, '') } : m));
+const PATH = /<!--path-->[\s\S]*?<!--\/path-->\n?/g;
+/** 考えの道筋を最後まで通せるAIか。いちばん軽いAIは、進め方の説明を答えにしてしまう。 */
+export const carries = id => !/flash-lite|luna|gpt-oss|^@cf\//.test(id || '');
+/** 見方の手がかりと考えの道筋を、使いこなせるAIにだけ渡す。ほかのAIには、その部分を抜いて渡す。 */
+export const lensFor = (messages, id) => messages.map(m => {
+  if (typeof m.content !== 'string') return m; let c = m.content;
+  if (c.includes('<!--lens-->')) c = usesLens(id) ? c.replace(/<!--\/?lens-->\n?/g, '') : c.replace(LENS, '');
+  if (c.includes('<!--path-->')) c = carries(id) ? c.replace(/<!--\/?path-->\n?/g, '') : c.replace(PATH, '');
+  return c === m.content ? m : { ...m, content: c };
+});
 
 export async function chat(env, local, body, signal) {
   const { messages, tools, model, light, avoid, talk, deep, steady, strict, other, exclude = [], vision, only } = body, think = body.think || (light ? 'medium' : 'high');
@@ -172,7 +180,7 @@ export async function chat(env, local, body, signal) {
   if (!models.length) throw new HttpError(409, 'AIのキーがまだありません。設定で登録してください');
   const cooling = async () => (await env.DB.prepare('SELECT key, until FROM cooldown WHERE until > ?').bind(Date.now()).all()).results, soon = rows => Object.fromEntries(rows.map(r => [r.key, r.until]));
   const ranked = rank(models, { model, light: light && !steady, avoid, talk: talk || steady }).filter(m => !exclude.includes(m.id) && (!only || m.id === only) && (!vision || ['gemini', 'local', 'gpt'].includes(m.provider)));
-  if (!light && !model && messages.some(m => typeof m.content === 'string' && m.content.includes('<!--lens-->'))) ranked.sort((a, b) => usesLens(b.id) - usesLens(a.id)); // 手がかりがある仕事は、使いこなせるAIに先に頼む
+  // GPTは、本人がChatGPTで使う分と枠が共通なので、先に頼むのはアプリや道具を作る仕事だけ。ほかは、無料のAIがどれも空いていないときの控え(利用者の指摘、2026-12-30)
   if (body.make && !light && !model) ranked.sort((a, b) => usesLens(b.id) - usesLens(a.id));
   const mine = models.find(m => m.id === avoid)?.provider; // 点検は、別の会社のAIがいるときだけ頼む
   if (other && mine) for (let i = ranked.length; i--;) if (ranked[i].provider === mine) ranked.splice(i, 1);

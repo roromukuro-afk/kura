@@ -8,6 +8,7 @@ import { KINDS, applyOps, recall } from './memory.js';
 import { readStream } from '../public/api.js';
 import { dropFile, hearFile, hearPart, openFile, putChunk, videoId, watch } from './media.js';
 import { STATUSES, addCases, think } from './mind.js';
+import { listPaths, nextPath, pickPaths, savePaths, usedPaths } from './paths.js';
 import { pickMine } from './mine.js';
 import { addPairs, nextLesson, progress, startLessons } from './pairs.js';
 import { next as nextCard } from '../public/study.js';
@@ -22,7 +23,7 @@ import { addWatch, nextLook } from './watch.js';
 import { TONGUES, openCaption, openTranslate, openVoice, readAloud, saveVoice } from './voice.js';
 
 const KEY_NAMES = ['gemini', 'openrouter', 'groq', 'tavily', 'serper'];
-const EXPORT = ['conversations', 'messages', 'memories', 'harnesses', 'files', 'cases', 'practices', 'texts', 'pairs', 'schedules', 'talks', 'cards', 'watches'];
+const EXPORT = ['conversations', 'messages', 'memories', 'harnesses', 'files', 'cases', 'practices', 'texts', 'pairs', 'paths', 'schedules', 'talks', 'cards', 'watches'];
 
 async function sameSecret(a, b) {
   const h = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
@@ -117,7 +118,7 @@ export async function route(req, env, url, local) {
       await run('UPDATE messages SET meta=? WHERE id=?', JSON.stringify(meta), id); await hub(env)?.push(row.conv, [['react', id, meta.react || null]]).catch(() => {}); return json({ ok: true, react: meta.react || null });
     }
     case 'PATCH conversations': await run('UPDATE conversations SET title=? WHERE id=?', need(body.title, 'title').slice(0, 80), need(id, 'id')); await hub(env)?.list().catch(() => {}); return json({ ok: true });
-    case 'DELETE conversations': await db.batch([db.prepare('DELETE FROM vecs WHERE ref IN (SELECT id FROM messages WHERE conv=?)').bind(need(id, 'id')), db.prepare('DELETE FROM messages WHERE conv=?').bind(id), db.prepare('DELETE FROM runs WHERE conv=?').bind(id), db.prepare('DELETE FROM notices WHERE conv=?').bind(id), db.prepare('DELETE FROM pairs WHERE src=?').bind('c:' + id), db.prepare('DELETE FROM conversations WHERE id=?').bind(id)]); await hub(env)?.push(id, [['row']]).catch(() => {}); await hub(env)?.list().catch(() => {}); return json({ ok: true });
+    case 'DELETE conversations': await db.batch([db.prepare("DELETE FROM paths WHERE src='c:'||?").bind(need(id, 'id')), db.prepare("DELETE FROM drawn WHERE key='c:'||?").bind(id), db.prepare('DELETE FROM vecs WHERE ref IN (SELECT id FROM messages WHERE conv=?)').bind(need(id, 'id')), db.prepare('DELETE FROM messages WHERE conv=?').bind(id), db.prepare('DELETE FROM runs WHERE conv=?').bind(id), db.prepare('DELETE FROM notices WHERE conv=?').bind(id), db.prepare('DELETE FROM pairs WHERE src=?').bind('c:' + id), db.prepare('DELETE FROM conversations WHERE id=?').bind(id)]); await hub(env)?.push(id, [['row']]).catch(() => {}); await hub(env)?.list().catch(() => {}); return json({ ok: true });
 
     case 'GET memories': return json(await all('SELECT id,kind,text,basis,status,replaced_by,conv,created,updated FROM memories ORDER BY status, updated DESC LIMIT 2000'));
     case 'POST memories': return json(await applyOps(env, body));
@@ -143,6 +144,10 @@ export async function route(req, env, url, local) {
     case 'POST pairs': return json(await addPairs(env, body));
     case 'POST lessons': if (id === 'start') { await startLessons(env); return json({ ok: true }); } return json(await nextLesson(env));
     case 'POST think': return json(await think(env, body));
+    // 考えの道筋(src/paths.js)
+    case 'GET paths': return json(await listPaths(env));
+    case 'POST paths': if (id === 'next') return json(await nextPath(env)); if (id === 'pick') return json(await pickPaths(env, body.text)); if (id === 'used') { await usedPaths(env, body.ids); return json({ ok: true }); } return json(await savePaths(env, body));
+    case 'PATCH paths': if (!['active', 'off'].includes(body.status)) throw new HttpError(400, 'status が違います'); await run('UPDATE paths SET status=? WHERE id=?', body.status, need(id, 'id')); return json({ ok: true });
     case 'POST mine': return json(await pickMine(env, body)); // 出来上がったものに関わる、本人の言葉
     case 'GET cases': return json(await all('SELECT * FROM cases ORDER BY n DESC LIMIT 1000'));
     case 'POST cases': return json(await addCases(env, body));
@@ -152,7 +157,7 @@ export async function route(req, env, url, local) {
       if (res === 'pairs') { await run('UPDATE pairs SET status=? WHERE id=?', body.status, need(id, 'id')); return json({ ok: true }); }
       if (res === 'talks') { await run('UPDATE talks SET status=? WHERE id=?', body.status, need(id, 'id')); return json({ ok: true }); }
       await run(`UPDATE ${res} SET status=?, updated=? WHERE id=?`, body.status, now, need(id, 'id')); if (res === 'texts' && body.status === 'active') await startLessons(env)?.catch(() => {}); return json({ ok: true });
-    case 'DELETE cases': case 'DELETE texts': if (res === 'texts') await run('DELETE FROM pairs WHERE src=?', 't:' + need(id, 'id')); await run(`DELETE FROM ${res} WHERE id=?`, need(id, 'id')); return json({ ok: true });
+    case 'DELETE cases': case 'DELETE texts': if (res === 'texts') { await run('DELETE FROM pairs WHERE src=?', 't:' + need(id, 'id')); await run('DELETE FROM paths WHERE src=?', 't:' + id); await run("DELETE FROM drawn WHERE key LIKE 't:'||?||':%'", id); } await run(`DELETE FROM ${res} WHERE id=?`, need(id, 'id')); return json({ ok: true });
     case 'GET practices': return json(await all('SELECT * FROM practices ORDER BY created DESC LIMIT 500'));
     case 'POST practices': await run('INSERT INTO practices VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET closer=excluded.closer', need(id, 'id'), need(body.situation, 'situation'), body.guess_mind || null, body.guess_base || null, need(body.answer, '答え'), ['mind', 'base', 'same', 'neither'].includes(body.closer) ? body.closer : null, Number(body.cases) || 0, now); return json({ ok: true });
 

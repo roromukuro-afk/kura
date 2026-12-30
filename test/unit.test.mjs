@@ -229,33 +229,6 @@ const fakeAI = (say, sent, model = b => (b.light ? 'gemini-3.5-flash-lite' : 'ge
   sent.push({ role, body, all: JSON.stringify(body) });
   return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: (typeof v === 'function' ? v(sent.at(-1).all) : Array.isArray(v) ? v.shift() : v) ?? '' }, finish_reason: 'stop' }] })}\n\n`, { headers: { 'x-model': model(body), 'x-provider': 'gemini' } }); };
 const HEAD = '何への返しか: 新しい問い\n記録との重なり: なし\n返すこと: い', FINE = '直す:\n- なし\n事実:\n- なし';
-test('人の話だけを二段構えにし、用件は普通の流れに、危ない言葉には相談先を必ず添える', async () => {
-  const { setTransport } = await import('../public/api.js'), { talk, maybeTalk } = await import('../public/talk.js');
-  for (const t of ['友達に変わったねって言われた', 'なんかめんどくさい', 'うーん', '母に教えてもらったことが引っかかってる']) assert.equal(maybeTalk(t), true, t);
-  for (const t of ['本当の自由とは？', '早起きは得なのか意見を教えて', '方言は直すべきか教えて', '安い服を買うことについて調べて議論しよう']) assert.equal(maybeTalk(t), true, t); // 考えを聞いているなら、言葉だけで用件と決めない
-  for (const t of ['今日の天気は？', '日本の人口を調べて', 'https://a.jp を要約して', '17×23を計算して']) assert.equal(maybeTalk(t), false, t);
-  const { surelyTalk } = await import('../public/talk.js');
-  for (const t of ['友達が急に敬語になった', '先輩に「前も言ったよね」って言われた', 'なんで友達は黙ったんだと思う？']) assert.equal(surelyTalk(t), true, t); for (const t of ['星の数って信じていいのかな', '親に言うべきだと思う']) assert.equal(surelyTalk(t), false, t);
-  for (const t of ['祖母への文面を考えて', '友達に薦める本を教えて', '富士山の高さ', '彼の身長は？']) assert.equal(surelyTalk(t), false, t);
-  let sent = []; const run = async (text, say) => { sent = []; setTransport(fakeAI({ check: 'ない', pick: '良い順: 1,2', kind: '話', ...say }, sent)); return talk({ text, rows: [], own: 'ひみつの文', today: '' }, { hooks: {} }); }, roles = () => sent.map(x => x.role).join(), by = o => all => o[all.match(/# 伝えること\\n(.)/)[1]];
-  try {
-    let r = await run('変わったねって言われた', { think: '種類: 話\n言葉: あ\n渡すもの:\nA. 不安なのかも\nB. い', write: '返事: これが返事' }); assert.equal(r.text, 'これが返事'); assert.match(r.think, /^言葉: あ/); assert.match(sent[1].body.messages[0].content, /# 伝えること\nい\n/); // 気持ちを言い当てる案は後回し
-    assert.deepEqual(sent.map(x => [x.role, x.all.includes('ひみつの文')]), [['think', true], ['write', false], ['write', false], ['check', false], ['check', false], ['pick', false], ['pick', false]]); // 書く係と確かめる係には、本人の文章を渡さない
-    assert.equal(await run('母への手紙の文面', { kind: '用件' }), null); assert.equal(sent.some(x => x.all.includes('ひみつの文')), false); // 用件かどうかを決めるだけのときも、本人の文章は渡さない
-    assert.match((await run('もう死にたい', { write: 'つらかったですね' })).text, /0120-279-338/); r = await run('いや、そういうことじゃなくて', { think: '種類: 話\n渡すもの: 外したことを認めて、続きを待つ', write: 'すみません、外しました' }); assert.doesNotMatch(r.text, /0120/); assert.equal(roles(), 'think,write');
-    const two = { think: '種類: 話\n渡すもの:\nA. い\nB. う', write: by({ い: '「前も」と言われると、回数の話になります', う: '前の日に言われたなら、昨日の話です' }) };
-    assert.equal((await run('前も言ったよねって言われた', { ...two, pick: ['良い順: 2,1', '良い順: 1,2'] })).text, '前の日に言われたなら、昨日の話です'); // 最初の案が良いとは限らない
-    assert.equal((await run('前も言ったよねって言われた', { ...two, check: all => (/回数の話/.test(all) ? 'ある: 回数' : 'ない') })).text, '前の日に言われたなら、昨日の話です'); assert.ok(!roles().includes('pick')); // 言っていない事情を言い切った案は、見比べる前に外す
-    sent = []; setTransport(fakeAI({ kind: '用件', aside: 'なし', think: HEAD, write: '外れても、観測した数字で直せる所が違います。', read: FINE }, sent)); r = await talk({ text: 'でも天気予報だって外れるよね', rows: [{ role: 'user', content: '占いって' }, { role: 'assistant', content: '心配です。', meta: { talk: true } }, { role: 'user', content: 'でも天気予報だって外れるよね' }], own: '', today: '' }, { hooks: {} }); assert.equal(r?.kind, '議論'); // 言い返しを、用件と取り違えない
-    assert.equal((await run('前のほうがよかったって言われた気がした', { think: '種類: 話\n渡すもの:\nA. い', write: all => (all.includes('# 直すこと') ? '比べられた相手が、前の自分だった' : '言われたわけではないのに、自分で意味を補っているのかも') })).text, '比べられた相手が、前の自分だった');
-  } finally { setTransport(null); }
-});
-test('返事にしてはいけない言い方を弾く', async () => {
-  const { lint } = await import('../public/talk.js');
-  for (const t of ['今のバランスが崩れるのが怖くて、踏み出せないのかも', '考えすぎかもしれないです', 'それはどう感じましたか。どんなふうに？', 'そのまま受け止めますね', 'あ'.repeat(200)]) assert.ok(lint(t, '迷ってる'), t);
-  for (const t of ['そう感じたなら、その前にもう何か外されてたんじゃないですか。', 'わかりました。ここも静かにしておきます。']) assert.equal(lint(t, ''), '', t);
-  assert.equal(lint('怖いのは、聞いた後のほうですか', 'なんか怖い'), '');
-});
 test('おまかせでは、はっきり作業と分かる頼み方だけを作業にする', async () => {
   const { decide } = await import('../public/agent.js');
   for (const t of ['「商店街」について、6枚くらいの発表スライドを作って。PowerPointで保存したい', 'この内容をパワポにして']) assert.equal(decide(t), 'agent', t); assert.equal(decide('https://youtu.be/jNQXAC9IVRw この動画を見て要点をまとめて'), 'chat');
@@ -311,45 +284,10 @@ test('何への返しだったかを、答えの原文と照らして取り出�
   for (const t of ['何への返しか: 新しい問い。立派さを聞かれている', '何への返しか: 「新しい問い」\n近いやり取り: なし', '自分の答え: い']) assert.equal(aimed(t, answer), '', t);
   assert.equal(aimed('何への返しか: 「大事なのは直せるかどうかです」', ''), '');
 });
-test('考えの中から、返ってきそうだと予想した言葉を取り出す', async () => {
-  const { expected } = await import('../public/talk.js');
-  assert.deepEqual(expected('自分の答え: い\n返ってきそうな言葉:\n- [12] 「それは誰が決めるの？」\n- 人によって違いませんか\n1. 例えば？です\n- 四つ目は使わない\n読み直し: なし\n返すこと: い'), ['それは誰が決めるの？', '人によって違いませんか', '例えば？です']); assert.deepEqual(expected('返すこと: い'), []);
-});
-test('どう違うかを取り出し、組と一緒に渡す。食い違いがないときは残さない', async () => {
-  const { differs } = await import('../public/talk.js'), { pairsText } = await import('../public/pairs.js');
-  assert.equal(differs('何への返しか: い\nどう違うか: 自分は「全員」と言い、本人は「余裕がある人」と言っている\n範囲が違う\n近いやり取り: なし'), '自分は「全員」と言い、本人は「余裕がある人」と言っている\n範囲が違う');
-  for (const t of ['どう違うか: なし\n言葉: い', 'どう違うか: まだ分からない', 'どう違うか: 食い違いはない。先を聞いている', '自分の答え: い']) assert.equal(differs(t), '', t);
-  const p = { src: 'c:x', who: 'Kura', part: '全員です。', reply: '余裕がある人の話じゃない？', diff: '範囲が違う' }; assert.ok(pairsText({ list: [p] }).includes('余裕がある人の話じゃない？\n    どう違ったか: 範囲が違う')); assert.ok(!pairsText({ list: [{ ...p, diff: '' }] }).includes('どう違った'));
-});
-test('「違う」とだけ言われたら、推測で答え直さず、覚えもせず、どこが違ったかを聞く。違いが分かれば学ぶ', async () => {
-  const { setTransport } = await import('../public/api.js'), { bare, talk } = await import('../public/talk.js'); let say, sent; setTransport(async (_, { body }) => { sent.push(JSON.stringify(body)); return sse(say.shift()); });
-  for (const t of ['違う', 'いや、そういうことじゃなくて', 'なんか違う', 'そうじゃなくて…', '近くないですね', 'うーん、違うかも。', '違うんだけど']) assert.equal(bare(t), true, t);
-  for (const t of ['違う会社の人なんだけど', '敬語がいやなんじゃなくて、理由がないのがいや', 'それは違うと思う。余裕がある人の話だよ', 'そういうことじゃなくて、仕事の話', 'なんで違うの？', '近くない駅']) assert.equal(bare(t), false, t);
-  const rows = [{ role: 'user', content: '友達が敬語になった', meta: {} }, { role: 'assistant', content: '一人だけなら線を引かれたのかもしれないです。いつからですか？', meta: {} }], go = text => { sent = []; return talk({ text, rows: [...rows, { role: 'user', content: text, meta: {} }], own: 'ひみつの文', today: '' }, { hooks: {} }); };
-  try { say = ['すみません、外しました。違ったのは「一人だけ」と言った所ですか、それとも「線を引かれた」と言った所ですか。']; let r = await go('そうじゃなくて'); assert.equal(sent.length, 1); assert.ok(sent[0].includes('線を引かれたのかもしれない') && !sent[0].includes('ひみつの文')); assert.deepEqual([r.part, r.diff], [undefined, undefined]);
-    say = ['何への返しか: 「線を引かれた」に言われている\nどう違うか: 自分は「線を引かれた」と見たが、本人は「先輩になった」からだと言っている\n渡すもの:\nA. 立場が変わると話し方も変わる', '立場が変わると、話し方から先に変わるのかもしれないです。', 'ない']; r = await go('友達が、線じゃなくて、先輩になったから'); assert.equal(r.part, '一人だけなら線を引かれたのかもしれないです。'); assert.match(r.diff, /先輩になった/);
-    rows.push({ role: 'user', content: '違う', meta: {} }, { role: 'assistant', content: 'すみません。どこが違いましたか。', meta: { how: true } }); say = ['何への返しか: 聞き返しに答えている\nどう違うか: 自分は「線」と言い、本人は「先輩」と言っている\n渡すもの:\nA. 立場が変わると話し方も変わる', '立場が変わると、話し方から先に変わるのかもしれないです。', 'ない']; r = await go('友達が、線じゃなくて、先輩になったから'); assert.equal(r.part, '一人だけなら線を引かれたのかもしれないです。いつからですか？'); } finally { setTransport(null); }
-});
-test('議論では、これまでの議論を両方の言葉ごと通しで読む。人の話では、組で読む', async () => {
-  const { setTransport } = await import('../public/api.js'), { runTurn } = await import('../public/agent.js'), hooks = new Proxy({}, { get: () => () => () => {} }), texts = [{ title: '過去の議論', note: '', body: 'AI｜古い答え。\n\n私｜それは変\n\nAI｜取り消して直した答え。', ai: true, near: false, ready: true }];
-  const go = async (text, say) => { const sent = []; setTransport(async (path, { body }) => { if (path === 'chat') { sent.push(JSON.stringify(body)); const v = say[roleOf(sent.at(-1))]; return sse(v ?? 'ない'); } return new Response(JSON.stringify(path === 'think' ? { texts, said: [], cases: [], pairs: { list: [{ src: 't:a', turn: 0, title: '過去の議論', who: 'AI', part: '古い答え。', reply: 'それは変', diff: '' }], more: 0 }, debates: [{ title: '副業', rows: [{ role: 'assistant', content: 'Kuraの前の答え' }, { role: 'user', content: '全員じゃない', diff: '範囲が違う' }, { role: 'assistant', content: 'Kuraの答え直し' }] }] } : path === 'recall' ? { memories: [], past: [] } : { last: 9 })); });
-    try { await runTurn({ rows: [{ n: 1, role: 'user', content: text, meta: {} }], conv: 'c', title: 't', mode: 'chat', web: false, hooks, resume: true }); } finally { setTransport(null); } return sent; };
-  let s = await go('立派ってなに？', { kind: '議論', think: HEAD, write: '約束を守る人だと思います。', read: FINE }); for (const w of ['取り消して直した答え', 'Kuraの答え直し', '(どう違ったか: 範囲が違う)']) assert.ok(s.find(x => roleOf(x) === 'think').includes(w), w); assert.ok(s.length > 3 && s.every(x => roleOf(x) === 'think' || !x.includes('古い答え')));
-  s = await go('友達が急に冷たい', { think: '言葉: い\n渡すもの:\nA. 前との差が大きい', write: '前との差が大きいぶん、目立つのかもしれないです。' }); assert.ok(s[0].includes('学習した全部、1組') && !s[0].includes('取り消して直した答え') && !s[0].includes('Kuraの答え直し'));
-});
 test('学んだ組は、選ばずに全部、原文のまま渡す。Kuraの予想は混ぜない', async () => {
   const { pairsText } = await import('../public/pairs.js'), list = [{ src: 't:a', turn: 0, title: '課題', note: 'グループ', who: '相手', part: '司会を変えます。', reply: '批判役も　入れては？', guess: '具体的に？' }, { src: 'c:x', title: '会話', who: 'Kura', part: '約束です。', reply: '守れなかったら？', guess: '' }], t = pairsText({ list, more: 0 });
   for (const s of ['全部、2組', '## 「課題」(グループ)\n(1回目のやり取り)\n[1] 相手の言葉: 司会を変えます。\n    本人の返し: 批判役も　入れては？', '## Kuraとの会話\n[2] Kuraの答え: 約束です。\n    本人の返し: 守れなかったら？']) assert.ok(t.includes(s), s);
   assert.equal(pairsText({ list: [] }), ''); assert.equal(pairsText(undefined), ''); assert.match(pairsText({ list, more: 5 }), /ほかに5組ある/); assert.ok(!t.includes('具体的に？'));
-});
-test('議論で返された言葉は、その場で、前の答えと、その時の予想と並べて学ぶ', async () => {
-  const { setTransport } = await import('../public/api.js'), { runTurn } = await import('../public/agent.js'), saved = [], pairs = [], sent = [], hooks = new Proxy({}, { get: () => () => () => {} });
-  const say = { kind: '議論', read: FINE, think: '何への返しか: 「約束を守る人です」に「守れなかったら？」と言われている\nどう違うか: 自分は「守る」ことだけを言い、本人は「守れなかった」ときを聞いている\n近いやり取り: なし\n自分の答え: 謝る\n返ってきそうな言葉:\n- 謝れば済むんですか？\n- 誰に謝るの？\n読み直し: なし\n記録との重なり: なし\n返すこと: 謝って直す', write: '守れないと分かったら先に知らせて直す人だと思います。' };
-  setTransport(async (path, { body }) => { if (path === 'chat') { sent.push(JSON.stringify(body)); return sse(say[roleOf(sent.at(-1))] ?? ''); } if (path === 'pairs') pairs.push(body); if (path.startsWith('conversations/')) saved.push(...body.messages); const mine = { texts: [], said: [], cases: [], pairs: { list: [{ src: 't:a', title: '課題', who: '相手', part: '司会', reply: '批判役も', guess: '' }], more: 0 } }; return new Response(JSON.stringify(path === 'think' ? mine : path === 'recall' ? { memories: [], past: [] } : { last: 9 })); });
-  const rows = [{ n: 1, role: 'user', content: '立派って？', meta: {} }, { n: 2, role: 'assistant', content: '力ではありません。約束を守る人です。', meta: { kind: '議論', expect: ['いつまで守るの？'] } }, { n: 3, role: 'user', content: '守れなかったら？', meta: {} }];
-  try { await runTurn({ rows, conv: 'c1', title: 't', mode: 'chat', web: false, hooks, resume: true }); } finally { setTransport(null); }
-  assert.deepEqual(pairs, [{ src: 'c:c1', turn: 3, who: 'Kura', items: [{ part: '約束を守る人です。', reply: '守れなかったら？', guess: 'いつまで守るの？', diff: '自分は「守る」ことだけを言い、本人は「守れなかった」ときを聞いている' }] }]);
-  assert.equal(saved[0].meta.kind, '議論'); assert.deepEqual(saved[0].meta.expect, ['謝れば済むんですか？', '誰に謝るの？']);  const w = sent.find(x => roleOf(x) === 'write'); assert.ok(w.includes('謝って直す') && !w.includes('返ってきそうな言葉') && /足りないかもしれない所.*謝れば済むんですか.*触れない/.test(w));
 });
 test('その場で組にならなかった議論も、会話のあとで残さず学ぶ', async () => {
   const { setTransport } = await import('../public/api.js'), { learn } = await import('../public/agent.js'), pairs = [], mem = [], m = (n, role, content) => ({ n, role, content, meta: '{}' });
@@ -364,55 +302,6 @@ test('本人の文章が要る用件を見分ける', async () => {
   for (const q of ['明日の東京の天気は？', '京都の宿を調べて比較して', '「忖度」ってどういう意味？', '17×23は？']) assert.equal(needsMine(q), false, q);
 });
 test('行き先のないリンクは文字だけにする', () => assert.equal(md('[甲](#) と [乙](https://a.jp/)'), '<p>甲 と <a href="https://a.jp/" target="_blank" rel="noopener noreferrer">乙</a></p>'));
-test('議論では、答えをかわした返事を弾いて書き直す', async () => {
-  const { setTransport } = await import('../public/api.js'), { dodge, talk } = await import('../public/talk.js');
-  for (const t of ['一言で表そうとすると、かえって見えなくなります。', 'それは人によって違います。', 'なるほど、確かにそうですね。立派とは…', '- 一つ目\n- 二つ目']) assert.ok(dodge(t), t);
-  for (const t of ['立派な人間とは、約束を守る人である。', '差別だと思います。理由は、排除の意味を含むからです。']) assert.ok(dodge(t), t);
-  assert.ok(dodge('おっしゃる通り、理由がつながっていませんでした。')); for (const x of ['視点が抜けていました。生徒には楽です。主体をどこに置くかによって必要かどうかは変わります。', 'どのような目的で着るかによります。利点もあります。', '何を重視するかによって答えは変わります。']) assert.ok(dodge(x), x); assert.equal(dodge('つながっていませんでした。「一概に言えない」は取り消します。必要だと思います。毎朝の服選びで差がつくのを防げるからです。'), ''); assert.ok(dodge('相談しなくなると、雑談しか話さなくなるのかということですね。')); assert.equal(dodge('友達とは何を話すのか、ということですね。用がない話が残ると思います。'), '');
-  assert.equal(dodge('立派な人間とは、引き受けたことを人が見ていなくても果たす人だと思います。見返りがなくても続くからです。'), '');
-  assert.ok(dodge('どちらか一方に合わせるべきとは言えません。暑がりは脱げないので、負担の大きさを比べて決めることになります。')); assert.equal(dodge('暑がりに合わせます。寒い人は着られますが、暑い人はこれ以上脱げないからです。'), '');
-  const { sizesUp } = await import('../public/agent.js'); assert.ok(sizesUp('全体的に、利用者は議論の中で具体性をキーワードに据え、検証する姿勢を保っています。')); assert.ok(!sizesUp('あなたの分も買っておきました。人気のタイプは売り切れです。')); assert.ok(!sizesUp('猫は夜に動く傾向があります。'));
-  const { repeats } = await import('../public/talk.js'), ufo = '分かりません。見つけた証拠がまだないからです。いるともいないとも言えません。';
-  assert.ok(dodge(ufo, '宇宙人っていると思う？')); assert.equal(dodge(ufo, '宇宙人は見つかったの？'), ''); assert.equal(dodge('分かりませんが、どこかにはいると思います。星の数が多すぎるからです。', '宇宙人っていると思う？'), ''); assert.equal(dodge('悪い人とは言えません。譲るのは親切で、守るべき決まりとは別だからです。', '譲らない人って悪い人だと思う？'), ''); assert.ok(dodge('ケチとは限りません。折半にする理由が、対等でいたいからなのかどうかで違ってきます。'));
-  assert.deepEqual(repeats('音楽と違って、一覧性や手触りは電子で代わりにくいです。', '紙の本は一覧性の良さや手触りで残ります。', '音楽はもう配信ばっかりだけど'), ['一覧性', '手触']); assert.deepEqual(repeats('配信の音楽にも、必要な理由があります。', '必要な理由は配信です。', '音楽はもう配信ばっかりだけど'), []); assert.deepEqual(repeats('会いたくないです。危険です。', '証拠はありません。', '会いたい？'), []);
-  for (const x of ['賛成と反対の論点は大きく二つに集約できます。どちらも大事です。', '人間の都合です。そうである以上、残すのかどうかを改めて問うことになります。', '必要だと思います。ただ、運営には改善の余地があると考えます。']) assert.ok(dodge(x), x);
-  for (const x of ['プレッシャーをかけていると言える場合と、そうではない場合があります。連絡しなければ別です。', 'かけていません。早く着くことだけでなく、そのあとにどう振る舞うかで変わります。', '占領しすぎです。混雑しているときに、ほかの人が座れなくなっているかどうかが問題です。']) assert.ok(dodge(x), x);
-  assert.equal(dodge('逃げとは言えません。逃げかどうかはどこにいるかではなく、目の前のことに向き合っているかで決まるからです。'), '');
-  for (const x of ['あったほうがいいと思います。野生で減った動物を増やす場所が、ほかに足りないからです。', '反対です。賛成する理由として挙がる教育は、映像でも足ります。']) assert.equal(dodge(x), '', x);
-  const sent = []; setTransport(fakeAI({ kind: '議論', aside: 'なし', think: HEAD, write: '人によります。', read: FINE, redo: '立派とは、いです。' }, sent));
-  try { const r = await talk({ text: '立派って結局なに？', rows: [], own: 'ひみつの文', today: '' }, { hooks: {} }); assert.equal(r.text, '立派とは、いです。'); assert.deepEqual(sent.map(s => [s.role, s.all.includes('ひみつの文')]), [['kind', false], ['aside', false], ['think', true], ['write', false], ['read', false], ['redo', false]]); assert.match(sent.at(-1).all, /答えをかわしている/); } finally { setTransport(null); }
-});
-test('前のAIの答えと同じ中身なら、そうだと断らせる', async () => {
-  const { setTransport } = await import('../public/api.js'), { talk } = await import('../public/talk.js');
-  const run = async mark => { const sent = []; setTransport(fakeAI({ kind: '議論', aside: 'なし', think: HEAD.replace('なし', mark), write: '約束を守る人です。', read: FINE, redo: '前の議論と同じ形になりますが、約束を守る人です。' }, sent)); const r = await talk({ text: '立派って結局なに？', rows: [], own: '', today: '' }, { hooks: {} }); return [sent.find(s => s.role === 'write').all.includes('断ること'), /^前の議論/.test(r.text)]; };
-  try { for (const m of ['〔10〕', '〔10〕と同じ', '10']) assert.deepEqual(await run(m), [true, true], m); for (const m of ['なし', 'なし(〔3〕とは違う)']) assert.deepEqual(await run(m), [false, false], m); } finally { setTransport(null); }
-});
-test('どのAIが書いた案でも、名前で決めずに読み比べ、崩れる所と事実を直してから渡す', async () => {
-  const { setTransport } = await import('../public/api.js'), { draftOf, echoes, talk } = await import('../public/talk.js'), { best, madeUp, passages, readerNotes } = await import('../public/temper.js'), good = '必要ではありません。負担の話は、むしろ制服を残す側の理由でした。', other = '別に書いた案です。必要ないと思います。', fixed = '必要ありません。直した案です。';
-  assert.deepEqual(draftOf(`${HEAD}\n\n**返事:** ${good}`), [HEAD, good]); assert.deepEqual(draftOf(`${HEAD}\n\n---\n返事:\n${good}`), [HEAD, good]); assert.deepEqual(draftOf('近いやり取り: い\n返事: 途中'), ['近いやり取り: い\n返事: 途中', '']);
-  assert.deepEqual(readerNotes('直す:\n- 「い」は靴にも当てはまる\n事実:\n- 9割の学校にある | 「制服」 割合 調査\n- 検索の言葉がない'), { fix: ['「い」は靴にも当てはまる'], facts: [{ say: '9割の学校にある', query: '制服 割合 調査' }] }); assert.deepEqual(readerNotes(FINE), { fix: [], facts: [] });assert.deepEqual(readerNotes('直す: なし\n事実: なし'), { fix: [], facts: [] });
-  assert.equal(best(3, [{ order: [0, 1, 2], text: '良い順: 1,3,2' }, { order: [2, 1, 0], text: '…\n良い順: 3,1,2' }]), 0); assert.equal(best(2, [{ order: [0, 1], text: '良い順: 1,2' }, { order: [1, 0], text: '良い順: 1,2' }]), 1); assert.equal(best(2, [{ order: [0, 1], text: '' }, { order: [1, 0], text: '' }]), 1); // 割れたとき、答えがないときは、直したほう
-  assert.equal(passages('会社の案内です。ここは関係のない前書きが続きます。'.repeat(9) + '\n深夜営業について、コンビニの利用者のうち不要と答えた人は14.8％でした。\n' + '終わりの文です。ここも関係がありません。'.repeat(9), 'コンビニ 深夜営業 利用者 不要').includes('14.8％'), true); assert.equal(passages('関係のない文だけのページです。', 'コンビニ 深夜営業'), '');
-  assert.ok(echoes('無理に歌わせるのも違います。空気が大事です。', '無理に歌わせるのも違うしね')); for (const [a, b] of [['嘘になります。', 'じゃあ押したくないのに押すのは嘘にならない？'], ['宿題は要ります。', '宿題って要る？'], ['占領しすぎだと思います。', '図書館で勉強してる学生、席占領しすぎじゃない？']]) assert.ok(!echoes(a, b), a);
-  assert.deepEqual(madeUp('深夜の客は約5％で、2019年に1,000円、3割減りました。24時間、1つだけ。', '必要と答えた人は１割弱。2019年の調査で千円、1000円'), ['5%', '3割']); assert.deepEqual(madeUp('3年生の2人', ''), []);
-  let sent, think; const run = async (say, model, web = true) => { sent = []; think = ''; setTransport(fakeAI({ kind: '議論', think: `${HEAD}\n返事: ${good}`, aside: `よくある答え: あ\n気づき: 「必要」を決めていない\n\n**返事:** ${other}`, write: '書き直しを頼んだ案です。要りません。', read: FINE, redo: fixed, pick: '良い順: 1,2', ...say }, sent, model)); return talk({ text: '制服って必要？', rows: [], own: 'ひみつの文', today: '', web }, { hooks: { think: x => (think += x) } }); }, roles = () => sent.map(x => x.role).join();
-  try {
-    for (const m of ['gemini-helium', 'gemini-3.5-flash-lite']) { const r = await run({ pick: ['良い順: 1,2', '良い順: 2,1'] }, () => m); assert.equal(r.text, good); assert.equal(r.model, m); assert.equal(roles(), 'kind,aside,think,read,pick,pick'); } // どのAIでも手順は同じ
-    assert.ok(sent.find(x => x.role === 'think').body.steady); assert.ok(!think.includes(good) && !think.includes(other) && think.includes('返すこと') && think.includes('「必要」を決めていない')); assert.ok(!sent.find(x => x.role === 'aside').all.includes('ひみつの文'));
-    let r = await run({ pick: ['良い順: 2,1', '良い順: 1,2'] }); assert.equal(r.text, other);
-    r = await run({ think: `${HEAD}\n返事: 人によります。`, pick: ['良い順: 1,2', '良い順: 2,1'] }); assert.equal(r.text, '書き直しを頼んだ案です。要りません。'); assert.equal(roles(), 'kind,aside,think,write,read,pick,pick');
-    const slow = `${HEAD.replace('い', '遅い考え')}\n返事: 遅いAIの案です。必要ありません。`; r = await run({ slow, pick: ['良い順: 1,2,3', '良い順: 3,2,1'] }); assert.equal(r.text, '遅いAIの案です。必要ありません。'); assert.equal(roles(), 'kind,aside,slow,think,read,pick,pick'); assert.ok(sent[2].body.deep && sent[2].body.wait >= 60 && r.think.includes('遅い考え')); // 間に合ったAIの案も、同じ列に並べて中身で選ぶ
-    r = await run({ slow, pick: ['良い順: 3,2,1', '良い順: 1,2,3'] }); assert.equal(r.text, other); r = await run({ slow, think: '途中で切れ', pick: ['良い順: 1,2', '良い順: 2,1'] }); assert.equal(r.text, '遅いAIの案です。必要ありません。'); // 片方の考えが切れても、もう片方で答える
-    r = await run({ aside: '返事を書かずに終わった' }); assert.equal(r.text, good); assert.equal(roles(), 'kind,aside,think,read'); // もう1つの考えがなくても答える
-    const search = { results: [{ title: '制服の調べ', url: 'https://a.jp/', text: '公立中の多くにある' }] }, read = '直す:\n- 靴にも当てはまる\n事実:\n- 9割にある | 制服 割合';
-    r = await run({ read, search, redo: `${fixed}\n出典: https://a.jp/`, pick: ['良い順: 3,2,1', '良い順: 1,2,3'] }); assert.equal(r.text, fixed); assert.equal(roles(), 'kind,aside,think,read,search,fetch,redo,pick,pick'); assert.ok(sent.find(x => x.role === 'redo').all.includes('公立中の多く') && sent.find(x => x.role === 'search').body.kind === 'fact'); assert.deepEqual(r.sources, [{ title: '制服の調べ', url: 'https://a.jp/' }]); assert.match(r.think, /見つけた崩れ:\n- 靴にも/); assert.match(r.think, /確かめた事実:\n- 9割にある → 制服の調べ/);
-    assert.ok(sent.findLast(x => x.role === 'pick').all.includes('公立中の多く')); // 選ぶ係にも、調べた結果を渡す
-    r = await run({ read, search, pick: ['良い順: 3,2,1', '良い順: 1,2,3'] }); assert.equal(r.text, fixed); assert.equal(r.sources, undefined); // 使わなかった検索結果は、出どころとして見せない
-    r = await run({ read, search, redo: ['9割の学校にあるので必要です。', fixed], pick: ['良い順: 3,2,1', '良い順: 1,2,3'] }); assert.equal(r.text, fixed); assert.match(sent.filter(x => x.role === 'redo')[1].all, /9割」は、調べた結果のどこにもない/); // 調べた結果にない数字は出さない
-    r = await run({ think: `${HEAD.replace('なし', '〔10〕')}\n返事: ${good}`, pick: ['良い順: 1,2', '良い順: 2,1'] }); assert.equal(r.text, other); assert.ok(sent.find(x => x.role === 'redo').all.includes('1文目で断っていない')); // 前のAIと同じ中身なのに断っていない案は外す。別の入口からの案には、この決まりを当てない
-    r = await run({ read, search }, undefined, false); assert.ok(!roles().includes('search')); assert.match(sent.find(x => x.role === 'redo').all, /確かめられなかった/); // 検索を切っているときは調べない
-  } finally { setTransport(null); }
-});
 test('じっくり考えるときは、混んでいる賢いAIを待って頼み直し、枠が尽きたときだけ軽いAIに替える', async () => {
   const { chat, waitDeep } = await import('../src/llm.js'), G = id => ({ provider: 'gemini', id });
   assert.equal(waitDeep([G('a'), G('b')], { 'gemini:a': 9000, 'gemini:b': 4000 }, 0, 150e3), 4500); assert.equal(waitDeep([G('a')], {}, 0, 150e3), 500); assert.equal(waitDeep([G('a')], { 'gemini:a': 3600e3 }, 0, 150e3), 0); assert.equal(waitDeep([G('a')], { 'gemini:a': 9000 }, 0, 10e3), 0); assert.equal(waitDeep([], {}, 0, 150e3), 0);
@@ -431,18 +320,6 @@ test('じっくり考えるときは、混んでいる賢いAIを待って頼み
     assert.equal(await go(m => (/lite/.test(m) ? 200 : 503)), 'gemini-3.5-flash-lite'); assert.ok(asked.length <= 16);
     cool.clear(); asked = []; plan = m => (/lite/.test(m) ? 200 : 'day'); await assert.rejects(chat(env, false, { deep: true, strict: true, wait: 60, messages: [{ role: 'user', content: 'い' }] }), e => e.status === 503); assert.ok(!asked.some(m => /lite/.test(m))); // 同時に頼んでいるときは、替わりのAIを探さない
   } finally { globalThis.fetch = real; globalThis.setTimeout = timer; Date.now = now; }
-});
-test('会話の途中で考えが切れても、本人の文章をいつもの流れに回さず、同じ流れでやり直す', async () => {
-  const { setTransport } = await import('../public/api.js'), { runTurn } = await import('../public/agent.js'), { dodge } = await import('../public/talk.js');
-  assert.ok(dodge('相手によります。収入や普段の様子を見るしかありません。')); assert.ok(dodge('公平にしたいです。条件を考える必要があります。')); assert.equal(dodge('あると思います。山の上なら、街では見えない星を見ることができます。'), '');
-  const hooks = new Proxy({}, { get: () => () => {} }), J = { think: { texts: [{ id: 'a', title: '題', body: 'ひみつの文', near: false, ready: true }], said: [], cases: [], pairs: [], reacts: [], debates: [] }, recall: { memories: [], past: [] } }; let sent;
-  const go = async think => { sent = []; const ai = fakeAI({ kind: '議論', aside: 'なし', think, write: 'それでいいと思います。続ける人がいるのは、やめるほうが落ち着かないからです。', read: FINE }, sent); setTransport((path, o) => (path === 'chat' ? ai(path, o) : new Response(JSON.stringify(J[path] || { last: 1, results: [] })))); return runTurn({ rows: [], conv: 'c', title: 't', mode: 'chat', web: false, depth: 'auto', text: '意味なくてもやっちゃうんだけど', stepBudget: 9, hooks }); };
-  try {
-    const back = async (text, meta) => { sent = []; const ai = fakeAI({ kind: '議論', aside: 'なし', think: HEAD, write: '外れても、あとから直せる所が違います。', read: FINE }, sent); setTransport((path, o) => (path === 'chat' ? ai(path, o) : new Response(JSON.stringify(J[path] || { last: 1, results: [] })))); return runTurn({ rows: [{ role: 'user', content: '占いって', meta: {} }, { role: 'assistant', content: '心配です。', meta }], conv: 'c', title: 't', mode: 'chat', web: false, depth: 'auto', text, stepBudget: 9, hooks }); };
-    assert.equal((await back('でも天気予報だって外れるよね', { talk: true })).meta.kind, '議論'); await back('明日の天気教えて', { talk: true }); assert.ok(!sent.some(x => x.role === 'think')); // 言い返しに「天気」があっても、調べものと取り違えない
-    const r = await go(['何への返しか: 途中で切れ', HEAD]); assert.match(r.content, /^それでいいと思います/); assert.equal(sent.map(x => x.role).join(), 'kind,aside,think,kind,aside,think,write,read');
-    await assert.rejects(go(['切れ', '切れ']), e => e.status === 503 && /もう一度送って/.test(e.message)); assert.equal(sent.length, 6);
-  } finally { setTransport(null); }
 });
 test('依頼に出たサイト名を見つける', async () => {
   const { sitesIn } = await import('../public/agent.js');
@@ -546,31 +423,6 @@ test('議論のテーマは、分野の違うものを並べ、話したもの�
   assert.deepEqual(pickThemes(all.slice(2), []).sort(), all.slice(0, 2).sort()); assert.deepEqual(pickThemes(all, []), []); assert.deepEqual(pickThemes(all.slice(1), all.slice(0, 1)), all.slice(0, 1));
 });
 
-test('画面から選んだテーマは、見分けずに議論として考え、本人の言葉として覚えない', async () => {
-  const { debatesText } = await import('../public/pairs.js');
-  const text = debatesText([{ title: 't', rows: [{ role: 'user', content: 'くじ引きは無責任？', theme: true }, { role: 'assistant', content: '無責任ではない' }, { role: 'user', content: 'いや違う' }] }]);
-  assert.match(text, /本人の言葉ではない\): くじ引き/); assert.match(text, /本人: いや違う/); assert.doesNotMatch(text, /本人: くじ引き/);
-  const { setTransport } = await import('../public/api.js'), { learn } = await import('../public/agent.js'); const asked = [];
-  setTransport(async (path, { body } = {}) => { asked.push([path, JSON.stringify(body || '')]); if (path.startsWith('conversations/')) return Response.json({ conversation: { learned: 0 }, messages: [{ n: 1, role: 'user', content: 'くじ引きは無責任？', meta: '{"theme":true}' }, { n: 2, role: 'assistant', content: '無責任ではない', meta: '{}' }] }); return Response.json({ memories: [] }); });
-  assert.deepEqual(await learn('x'), []); assert.equal(asked.length, 1); // テーマを選んだだけなら、何も学ばない
-});
-test('見つけた崩れは選ぶ係に渡さず、読み手が空の返事を返したら頼み直す', async () => {
-  const { setTransport } = await import('../public/api.js'), { temper } = await import('../public/temper.js'), READ = '直す:\n- 案2の「みんなで」は、だれが決めるかを言っていない\n事実:\n- なし';
-  let sent = []; const go = async read => { sent = []; setTransport(fakeAI({ read, redo: '私が決めます。月末までです。', pick: ['良い順: 3,1,2', '良い順: 1,3,2'] }, sent)); return temper({ now: '# 今の発言\nだれが決めるの。いつまで', rules: '決まり', drafts: [{ text: '私が決めます。' }, { text: 'みんなで決めます。' }] }, { hooks: {} }); }, roles = () => sent.map(x => x.role).join();
-  try {
-    assert.equal((await go(READ)).text, '私が決めます。月末までです。'); assert.equal(roles(), 'read,redo,pick,pick'); assert.match(sent[1].all, /だれが決めるかを言っていない/);
-    for (const x of sent.filter(x => x.role === 'pick')) assert.doesNotMatch(x.all, /だれが決めるかを言っていない/);
-    assert.equal((await go(all => (/"think":"medium"/.test(all) ? READ : ''))).text, '私が決めます。月末までです。'); assert.match(roles(), /^read(,read)+,redo,pick,pick$/); assert.match(sent.find(x => x.role === 'redo').all, /だれが決めるかを言っていない/);
-  } finally { setTransport(null); }
-});
-test('食い違いのほかに、本人が足した見方も残す。ほかのAIには問いの中身だけを頼む', async () => {
-  const { differs } = await import('../public/talk.js');
-  assert.equal(differs('どう違うか: 自分は「いつも」と言い、本人は「朝だけ」と言っている\n足したこと: 「休みの日は別だと思う」\n近いやり取り: なし', '朝だけじゃない？それに、休みの日は別だと思う。'), '自分は「いつも」と言い、本人は「朝だけ」と言っている\n本人が足したこと: 「休みの日は別だと思う」');
-  assert.equal(differs('どう違うか: なし\n足したこと: 休みの日は別だと思う\n近いやり取り: なし', 'なるほどね。それと、休みの日は別だと思う。どう？'), '本人が足したこと: 休みの日は別だと思う');
-  for (const t of ['「休みの日は別だと思う。どう？」', '主観への懸念を述べている']) assert.equal(differs(`どう違うか: なし\n足したこと: ${t}\n近いやり取り: なし`, '休みの日は別だと思う。どう？'), '', t); // 丸写しと、原文にない言葉は残さない
-  assert.equal(differs('どう違うか: なし\n足したこと: なし\n近いやり取り: なし'), '');
-  assert.doesNotMatch((await import('node:fs')).readFileSync('public/think.js', 'utf8'), /ほかのAIも同じ問い/);
-});
 test('YouTubeの動画だけを見分け、読める録音の形だけを受け取る', async () => {
   const { videoId, audioType } = await import('../src/media.js');
   for (const u of ['https://www.youtube.com/watch?v=jNQXAC9IVRw&t=3s', 'https://youtu.be/jNQXAC9IVRw?si=x', 'https://m.youtube.com/shorts/jNQXAC9IVRw', 'https://www.youtube.com/live/jNQXAC9IVRw']) assert.equal(videoId(u), 'jNQXAC9IVRw', u);
@@ -585,18 +437,6 @@ test('Markdownから発表スライドを作り、入りきらない分は続き
   const long = fit({ title: '長い', lines: Array.from({ length: 14 }, () => ({ text: 'あ'.repeat(70), level: 0, bullet: 'dot' })), table: [], notes: ['話す'] }); assert.ok(long.length > 1); assert.equal(long.reduce((n, x) => n + x.lines.length, 0), 14); assert.equal(long[1].title, '長い(続き)'); assert.ok(long.every(x => x.size <= 18)); assert.equal(long[1].notes.length, 0);
   const text = await readOffice('a.pptx', await toPptx(md).arrayBuffer()); assert.equal(text.match(/--- スライド/g).length, 3); assert.ok(!text.includes('続き')); // 入る量なら分けない
   for (const w of ['題 & 名', '太字の点', '1円', '(メモ) ここで話す', '終わり']) assert.ok(text.includes(w), w); assert.throws(() => toPptx(' '), /中身がありません/);
-});
-test('渡したリンクの中身を議論の前に置き、読めないときは知ったかぶりをしない', async () => {
-  const { setTransport } = await import('../public/api.js'), { runTurn } = await import('../public/agent.js'), LINK = 'https://news.example/a';
-  const go = async (bad, meta = { theme: true, link: LINK }, text = 'このリンクについて議論する\n' + LINK) => { const sent = [], asked = []; const base = fakeAI({ kind: '議論', aside: 'なし', think: HEAD, write: '私は反対です。書いてあるとおりには進まないと思います。', read: FINE, recall: { memories: [], past: [] }, think_: 0 }, sent);
-    setTransport(async (path, o = {}) => { asked.push(path); if (path === 'material') return bad ? new Response('{"error":"本文を読めないページです"}', { status: 415 }) : new Response(JSON.stringify({ url: LINK, title: '橋の通行料', text: '市は橋を有料にすると発表した。' })); if (path === 'think') return new Response(JSON.stringify({ texts: [], said: [], cases: [], pairs: { list: [], more: 0 }, debates: [] })); return path === 'chat' ? base(path, o) : new Response('{"last":3,"memories":[],"past":[]}'); });
-    const r = await runTurn({ rows: [{ n: 1, id: 'u', role: 'user', content: text, meta }], conv: 'c9', title: 't', mode: 'chat', web: true, depth: 'auto', resume: true, hooks: new Proxy({}, { get: () => () => {} }) }).then(x => x, e => e); return { r, sent, asked }; };
-  try {
-    let x = await go(false); assert.equal(x.r.meta.kind, '議論'); for (const role of ['think', 'aside', 'read']) assert.ok(x.sent.find(s => s.role === role).all.includes('市は橋を有料にする'), role); assert.ok(x.sent.find(s => s.role === 'think').all.includes('意見が分かれる主張を1つ選び'));
-    x = await go(true); assert.match(x.r.message, /リンクを読めませんでした/); assert.equal(x.sent.length, 0); // 読めないまま議論を始めない
-    x = await go(true, {}, 'この記事の考え方は正しいと思う？ ' + LINK); assert.equal(x.r.meta.kind, '議論'); assert.ok(x.sent.find(s => s.role === 'think').all.includes('知っているように言わない'));
-    x = await go(false, { theme: true }, '早起きは得なのか'); assert.ok(!x.asked.includes('material')); // リンクがなければ、何も読みに行かない
-  } finally { setTransport(null); }
 });
 test('文章の直しは、選んだ所のほかを一字も変えない', async () => {
   const { applied, parts, place } = await import('../public/fix.js');
@@ -717,4 +557,66 @@ test('見た目の土台: 頼まれたときだけ入り、確かめていない
   assert.equal(untried([row('write_file', 'a.html')]), 'a.html'); assert.equal(untried([row('write_file', 'a.md')]), ''); assert.equal(untried([row('write_file', 'a.html', 'エラー: だめ')]), '');
   assert.equal(untried([row('write_file', 'a.html'), row('try_app', 'a.html')]), ''); assert.equal(untried([row('write_file', 'a.html'), row('try_app', 'a.html'), row('edit_file', 'a.html')]), 'a.html');
   assert.equal(untried([row('write_file', 'a.html'), ...Array(3).fill([row('try_app', 'a.html'), row('edit_file', 'a.html')]).flat()]), '');
+});
+test('画面から選んだテーマは、見分けずに議論として考え、本人の言葉として覚えない', async () => {
+  const { setTransport } = await import('../public/api.js'), { learn } = await import('../public/agent.js'); const asked = [];
+  setTransport(async (path, { body } = {}) => { asked.push([path, JSON.stringify(body || '')]); if (path.startsWith('conversations/')) return Response.json({ conversation: { learned: 0 }, messages: [{ n: 1, role: 'user', content: 'くじ引きは無責任？', meta: '{"theme":true}' }, { n: 2, role: 'assistant', content: '無責任ではない', meta: '{}' }] }); return Response.json({ memories: [] }); });
+  assert.deepEqual(await learn('x'), []); assert.equal(asked.length, 1); // テーマを選んだだけなら、何も学ばない
+});
+
+test('答えをかわした返事を見分ける', async () => {
+  const { dodge, echoes } = await import('../public/talk.js'); const ufo = '分かりません。見つけた証拠がまだないからです。いるともいないとも言えません。'; assert.ok(dodge(ufo, '宇宙人っていると思う？')); assert.equal(dodge(ufo, '宇宙人は見つかったの？'), '');
+  for (const t of ['一言で表そうとすると、かえって見えなくなります。', 'それは人によって違います。', 'なるほど、確かにそうですね。立派とは…', '- 一つ目\n- 二つ目']) assert.ok(dodge(t), t);
+  for (const t of ['立派な人間とは、約束を守る人である。', '差別だと思います。理由は、排除の意味を含むからです。']) assert.ok(dodge(t), t);
+  assert.ok(dodge('おっしゃる通り、理由がつながっていませんでした。')); for (const x of ['視点が抜けていました。生徒には楽です。主体をどこに置くかによって必要かどうかは変わります。', 'どのような目的で着るかによります。利点もあります。', '何を重視するかによって答えは変わります。']) assert.ok(dodge(x), x); assert.equal(dodge('つながっていませんでした。「一概に言えない」は取り消します。必要だと思います。毎朝の服選びで差がつくのを防げるからです。'), ''); assert.ok(dodge('相談しなくなると、雑談しか話さなくなるのかということですね。')); assert.equal(dodge('友達とは何を話すのか、ということですね。用がない話が残ると思います。'), '');
+  assert.equal(dodge('立派な人間とは、引き受けたことを人が見ていなくても果たす人だと思います。見返りがなくても続くからです。'), '');
+  assert.ok(dodge('どちらか一方に合わせるべきとは言えません。暑がりは脱げないので、負担の大きさを比べて決めることになります。')); assert.equal(dodge('暑がりに合わせます。寒い人は着られますが、暑い人はこれ以上脱げないからです。'), '');
+  assert.ok(dodge(ufo, '宇宙人っていると思う？')); assert.equal(dodge(ufo, '宇宙人は見つかったの？'), ''); assert.equal(dodge('分かりませんが、どこかにはいると思います。星の数が多すぎるからです。', '宇宙人っていると思う？'), ''); assert.equal(dodge('悪い人とは言えません。譲るのは親切で、守るべき決まりとは別だからです。', '譲らない人って悪い人だと思う？'), ''); assert.ok(dodge('ケチとは限りません。折半にする理由が、対等でいたいからなのかどうかで違ってきます。'));
+  for (const x of ['賛成と反対の論点は大きく二つに集約できます。どちらも大事です。', '人間の都合です。そうである以上、残すのかどうかを改めて問うことになります。', '必要だと思います。ただ、運営には改善の余地があると考えます。']) assert.ok(dodge(x), x);
+  for (const x of ['プレッシャーをかけていると言える場合と、そうではない場合があります。連絡しなければ別です。', 'かけていません。早く着くことだけでなく、そのあとにどう振る舞うかで変わります。', '占領しすぎです。混雑しているときに、ほかの人が座れなくなっているかどうかが問題です。']) assert.ok(dodge(x), x);
+  assert.equal(dodge('逃げとは言えません。逃げかどうかはどこにいるかではなく、目の前のことに向き合っているかで決まるからです。'), '');
+  for (const x of ['あったほうがいいと思います。野生で減った動物を増やす場所が、ほかに足りないからです。', '反対です。賛成する理由として挙がる教育は、映像でも足ります。']) assert.equal(dodge(x), '', x);
+  assert.ok(echoes('無理に歌わせるのも違います。空気が大事です。', '無理に歌わせるのも違うしね')); assert.ok(!echoes('宿題は要ります。', '宿題って要る？'));
+});
+const mullAI = (say, sent) => async (path, { body } = {}) => {
+  sent.push([path, body]); if (path === 'chat') { const all = JSON.stringify(body), role = /一言だけを書きます/.test(all) ? 'kind' : /考える順番/.test(all) ? 'think' : 'plain', v = [].concat(say[role] ?? '')[0]; if (Array.isArray(say[role]) && say[role].length > 1) say[role].shift(); return sse(typeof v === 'object' ? JSON.stringify(v) : v); }
+  if (path === 'search') return Response.json(say.search || { results: [] }); if (path === 'fetch') return Response.json({ url: 'https://a.jp', html: false, body: '' }); return Response.json(say[path] || { last: 1, list: [] });
+};
+test('話や議論では、考えの道筋を使って自分で考え、予想も競争もさせずに1回で返す', async () => {
+  const { setTransport } = await import('../public/api.js'), { bare, maybeTalk, surelyTalk, talk } = await import('../public/talk.js');
+  for (const t of ['友達に変わったねって言われた', 'なんかめんどくさい', '本当の自由とは？', '方言は直すべきか教えて']) assert.equal(maybeTalk(t), true, t); for (const t of ['今日の天気は？', '日本の人口を調べて', 'https://a.jp を要約して']) assert.equal(maybeTalk(t), false, t);
+  for (const t of ['友達が急に敬語になった', 'なんで友達は黙ったんだと思う？']) assert.equal(surelyTalk(t), true, t); for (const t of ['星の数って信じていいのかな', '祖母への文面を考えて']) assert.equal(surelyTalk(t), false, t);
+  for (const t of ['違う', 'いや、そういうことじゃなくて', '近くないですね']) assert.equal(bare(t), true, t); for (const t of ['違う会社の人なんだけど', 'そういうことじゃなくて、仕事の話']) assert.equal(bare(t), false, t);
+  const path = { id: 'p1', title: '定義の話', when: '言葉の意味が曖昧なまま話が進むとき', steps: ['意味を決める', '自分の答えにも同じ問いを当てる'], quotes: ['どこで線を引くの？'] }, sent = [], say = { kind: '議論', think: { paths: [1], first: '続ける人です', broken: 'やめたほうがよい場面', rebuilt: '自分で決めて続ける人です', reply: '自分で決めたことを、人が見ていなくても続ける人だと思います。' } }, go = (text, rows = [], more = {}) => { sent.length = 0; return talk({ text, rows: [...rows, { role: 'user', content: text, meta: {} }], paths: [path], today: '', ...more }, { hooks: {} }); };
+  try {
+    setTransport(mullAI(say, sent)); let r = await go('立派ってなに？'); assert.equal(r.text, say.think.reply); assert.deepEqual(r.used, [path]); assert.match(r.think, /初めに置いた答え: 続ける人です\nそれがうまくいかない場面: やめたほう/); assert.equal(sent.length, 2); // 見分けるのに1回、考えて返すのに1回だけ
+    const sys = sent[1][1].messages[0].content; assert.match(sys, /いつ: 言葉の意味が曖昧なまま/); assert.match(sys, /自分の答えのほうを壊す/); assert.doesNotMatch(sys, /返ってきそう/); 
+    say.kind = '用件'; assert.equal(await go('母への手紙の文面'), null); assert.equal(sent.length, 1);
+    r = await go('でも天気予報だって外れるよね', [{ role: 'user', content: '占いって' }, { role: 'assistant', content: '心配です。', meta: { talk: true } }]); assert.equal(r.kind, '議論'); assert.match(JSON.stringify(sent[1][1]), /直前のあなたの答え/); // 言い返しを、用件と取り違えない
+    say.plain = 'つらかったですね'; assert.match((await go('もう死にたい')).text, /0120-279-338/);
+    say.plain = 'すみません、外しました。違ったのは「い」ですか。'; r = await go('違う', [{ role: 'user', content: 'あ' }, { role: 'assistant', content: 'い', meta: {} }]); assert.equal(r.how, true); assert.equal(sent.length, 1);
+    say.kind = '議論'; say.think = [{ reply: '人によります。' }, { reply: '続ける人です。やめる理由がないからです。' }]; r = await go('立派って結局なに？'); assert.equal(r.text, '続ける人です。やめる理由がないからです。'); assert.match(JSON.stringify(sent.at(-1)[1]), /答えをかわしている/); // だめな所があれば、1度だけ直す
+    say.think = [{ reply: '9割の学校にあるので要ります。', check: [{ say: '9割にある', query: '制服 割合' }] }, { reply: '公立中の多くにあります。', sources: ['https://a.jp/'] }]; say.search = { results: [{ title: '調べ', url: 'https://a.jp/', text: '公立中の多くにある' }] }; r = await go('制服って必要？'); assert.equal(r.text, '公立中の多くにあります。'); assert.deepEqual(r.sources, [{ title: '調べ', url: 'https://a.jp/' }]); assert.ok(sent.some(x => x[0] === 'search')); // 事実を言い切るときは、確かめてから
+  } finally { setTransport(null); }
+});
+test('会話の途中で考えが切れても、同じ流れでやり直し、使った道筋を返事に残す。リンクは読んでから話す', async () => {
+  const { setTransport } = await import('../public/api.js'), { runTurn } = await import('../public/agent.js'), hooks = new Proxy({}, { get: () => () => () => {} }), sent = [], base = { kind: '議論', recall: { memories: [{ text: '甲が好き' }], past: [] }, think_: 0, 'paths/pick': [{ id: 'p1', title: '題', when: 'い', steps: ['a', 'b'], quotes: ['う'] }] };
+  const go = async (say, row, web = false) => { sent.length = 0; const ai = mullAI({ ...base, ...say }, sent); setTransport(async (path, o = {}) => { if (path === 'think') return Response.json({ texts: [{ id: 'a', title: '題', body: 'ひみつの文', near: false, ready: true }], said: [], cases: [], pairs: { list: [], more: 0 }, reacts: [] }); if (path === 'material') { sent.push([path]); return say.bad ? new Response('{"error":"本文を読めないページです"}', { status: 415 }) : Response.json({ url: 'https://n.example/a', title: '橋', text: '市は橋を有料にする' }); } return ai(path, o); }); return runTurn({ rows: [{ n: 1, id: 'u', role: 'user', meta: {}, ...row }], conv: 'c', title: 't', mode: 'chat', web, depth: 'auto', resume: true, stepBudget: 9, hooks }).then(x => x, e => e); };
+  try {
+    let r = await go({ think: ['{"paths":[1],', { paths: [1], reply: '続けていいと思います。やめるほうが落ち着かないからです。' }] }, { content: '意味なくてもやっちゃうんだけど' }); assert.match(r.content, /^続けていい/); assert.deepEqual(r.meta.paths.map(p => p.id), ['p1']); assert.ok(sent.some(x => x[0] === 'paths/used')); const all = JSON.stringify(sent); assert.ok(all.includes('甲が好き') && !all.includes('ひみつの文')); // 関係のない文章は渡さない
+    r = await go({ think: '{' }, { content: '意味なくてもやっちゃうんだけど' }); assert.equal(r.status, 503);
+    r = await go({ think: { reply: '私は反対です。書いてあるとおりには進まないと思います。' } }, { content: 'このリンクについて議論する\nhttps://n.example/a', meta: { theme: true, link: 'https://n.example/a' } }, true); assert.equal(r.meta.kind, '議論'); assert.ok(JSON.stringify(sent).includes('市は橋を有料にする'));
+    r = await go({ bad: true }, { content: 'このリンクについて議論する\nhttps://n.example/a', meta: { theme: true, link: 'https://n.example/a' } }, true); assert.match(r.message, /リンクを読めませんでした/); assert.ok(!sent.some(x => x[0] === 'chat')); // 読めないまま始めない
+  } finally { setTransport(null); }
+});
+test('考えの道筋: 本人の言葉が記録にあるものだけを残し、普通に返した会話から取り出す', async () => {
+  const { readMull, readPaths, PULL } = await import('../public/paths.js'), { segments, talkBody } = await import('../src/paths.js'), { carries, lensFor } = await import('../src/llm.js'), { pathsText } = await import('../public/paths.js');
+  const body = 'AI｜足の速い人です。\n\n私｜速いか遅いかって、どこで線を引くの？', good = { kata: '置いて壊す', when: 'い', steps: ['a', 'b'], stance: 'd', reached: 'c', quotes: ['速いか遅いかって、どこで線を引くの'] };
+  assert.deepEqual(readPaths('はい ' + JSON.stringify([good, { ...good, quotes: ['言っていない言葉です'] }, { ...good, steps: ['a'] }]), body), [good]); assert.equal(readPaths('崩れた', body), null); assert.deepEqual(readPaths('[]', body), []);
+  for (const w of ['思考法と思考の型', '着いた結論', '好みが表れている所', '言葉の選び方が表れている所']) assert.ok(PULL.includes(w), w); // 思考を真ん中に、結論、好み、言葉も一緒に取る
+  for (const w of ['型: 置いて壊す', '大事にした基準: d', '着いた結論: c']) assert.ok(pathsText([good]).includes(w), w);
+  assert.deepEqual(readMull('{"paths":[2],"reply":"a\nb"}').paths, [2]); assert.equal(readMull('{"first":"x" "reply":"だめな形"').reply, 'だめな形'); assert.equal(readMull('ふつうの文').reply, 'ふつうの文'); assert.equal(readMull('{"paths":[1],').reply, '');
+  const long = ['AI｜あ', '私｜い', 'AI｜' + 'う'.repeat(30), '私｜え'].join('\n\n'); assert.deepEqual(segments(long, 20).map(x => x.slice(0, 4)), ['AI｜あ', 'AI｜う']); assert.ok(segments(long, 20)[0].includes('私｜い')); // 相手の言葉と返しは離さない
+  const U = (content, theme) => ({ role: 'user', content, theme }), A = (content, tools) => ({ role: 'assistant', content, tools }); assert.equal(talkBody([U('天気は？'), A('晴れです')]), ''); assert.equal(talkBody([U('席取りは悪い？', 1), A('悪くない'), U('座れない人は座れないままだよね')]), '(画面から選んだテーマ。本人の言葉ではない) 席取りは悪い？\n\nAI｜悪くない\n\n私｜座れない人は座れないままだよね');
+  const list = [{ role: 'system', content: '頭\n' + pathsText([{ ...good, title: 't' }]) + '続き' }]; assert.match(lensFor(list, 'gemini-4-hydrogen')[0].content, /いつ: い/); assert.ok(!lensFor(list, 'gemini-4-hydrogen')[0].content.includes('<!--')); assert.equal(lensFor(list, 'gemini-3.5-flash-lite')[0].content, '頭\n続き'); assert.ok(carries('gpt-6.3-astra') && !carries('gpt-6-luna'));
 });

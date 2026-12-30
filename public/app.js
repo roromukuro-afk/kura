@@ -12,7 +12,6 @@ import { md } from './md.js';
 import { parseCsv, toDocx, toXlsx } from './office.js';
 import { slidesOf, toPptx } from './slides.js';
 import { clock, forget, leftover, longRecord } from './listen.js';
-import { newPractice, savePractice } from './mind.js';
 import { exchanges } from './pairs.js';
 import { paperHtml, spoken } from './paper.js';
 import { past } from './past.js';
@@ -76,6 +75,9 @@ function reactBar(row) {
   note.onsubmit = e => { e.preventDefault(); if (field.value.trim()) set(-1, field.value).catch(showError); };
   paint(row.meta.react); reactions.set(row.id, paint); return el('div', { className: 'react' }, good, bad, told, note);
 }
+/** 考えの道筋1つ。どんな話のときに、どう進むか。元になった本人の言葉には、マーカーを引く。 */
+const pathBody = p => [el('p', { textContent: p.when }), el('ol', {}, ...p.steps.map(t => el('li', { textContent: t }))), p.stance && el('p', { textContent: '大事にした基準: ' + p.stance }), p.reached && el('p', { textContent: '着いた結論: ' + p.reached }), el('p', {}, ...p.quotes.flatMap(q => [el('span', { className: 'you-said', textContent: q }), el('br')]))];
+const pathNote = list => el('details', { className: 'learned paths' }, el('summary', { textContent: '使った考えの道筋' }), ...list.map(p => el('section', {}, el('strong', { textContent: `${p.kata ? p.kata + ' ' : ''}(「${p.title}」から)` }), ...pathBody(p))));
 function fileButton(name) { return btn(`「${name.replace(/\.html?$/i, '')}」を開く`, () => openFile(name), 'primary'); }
 
 /** 1回の回答の枠。実行中も、履歴の再表示でも同じ部品を使う。 */
@@ -153,6 +155,7 @@ function turnView() {
       if (m.sources?.length) trace.append(el('div', { className: 'learned' }, el('strong', { textContent: '事実を確かめた所' }), el('ul', {}, ...m.sources.filter(x => /^https?:/.test(x.url)).map(x => el('li', {}, el('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', textContent: x.title }))))));
       const mineOf = [...(m.mirror || []), ...(m.lens || []).filter(x => !(m.mirror || []).some(y => y.reply === x.reply))];
       if (mineOf.length) trace.append(el('details', { className: 'learned mirror' }, el('summary', { textContent: `あなたの言葉 ${mineOf.length}件を手がかりにした` }), el('ul', {}, ...mineOf.map(x => el('li', {}, x.point, el('blockquote', {}, x.part && el('p', { className: 'note', textContent: `「${x.part.length > 120 ? '…' + x.part.slice(-120) : x.part}」に対して` }), el('p', {}, el('span', { className: 'you-said', textContent: x.title ? x.reply.slice(0, 160) : x.reply })), x.title && el('p', { className: 'note', textContent: `「${x.title}」から` }))))), parts.length > 0 && el('p', { className: 'note', textContent: parts.join('、') })));
+      if (m.paths?.length) trace.append(pathNote(m.paths));
       if (parts.length && !mineOf.length) trace.append(el('details', { className: 'about' }, el('summary', { textContent: 'この返事の作り方' }), el('p', { textContent: parts.join('、') })));
       if (m.draft) add(el('details', {}, el('summary', { textContent: '検査の内容と書き直す前の回答' }), el('pre', { textContent: `【検査】\n${m.review}\n\n【書き直す前】\n${m.draft}` })));
     },
@@ -212,7 +215,6 @@ function themes() {
   check(); get('themes').then(l => { talked = l; if (shown.some(t => talked.includes(t))) renew(); }).catch(() => {}); // 確かめられないときは、そのまま出しておく
   return el('section', {}, el('h3', { textContent: 'テーマで議論する(Kuraが先に考えを言います)' }), box, btn('ほかのテーマ', renew, 'more'));
 }
-const progressText = r => (r.replies < r.goal ? `議論での、あなたの返しは${r.replies}回たまりました。${r.goal}回で、あなた専用のモデルを作り直せます(あと${r.goal - r.replies}回)。` : `議論での、あなたの返しは${r.replies}回たまりました。あなた専用のモデルを作り直せる数です${r.replies < r.ideal ? `(${r.ideal}回あると、なおよいです)` : ''}。`);
 /** 記事や動画のリンクから議論を始める。ほかのアプリの「共有」から届いたリンクは、ここに入れておく。 */
 let shared = '';
 function linkForm() {
@@ -452,9 +454,7 @@ const { views: EXTRA, quizFrom } = extraViews({ el, btn, p, h2, ask, status, sho
 const VIEWS = {
   ...EXTRA,
   async mind() {
-    const [cases, tries, texts] = await Promise.all(['cases', 'practices', 'texts'].map(get)), reload = () => show('mind');
-    const active = cases.filter(c => c.status === 'active'), waiting = cases.filter(c => c.status === 'candidate');
-    const judged = tries.filter(t => t.closer), n = k => judged.filter(t => t.closer === k).length;
+    const [cases, texts, ways] = await Promise.all(['cases', 'texts', 'paths'].map(get)), reload = () => show('mind');
     const area = (label, className = 'short') => el('textarea', { placeholder: label, ariaLabel: label, className });
     const drop = (kind, x, text) => btn('消す', async () => { if (await ask(`これを完全に消します。元に戻せません。\n\n${text}`, { yes: '消す' })) { await del(`${kind}/${x.id}`); await reload(); } }, 'danger');
     const set = (kind, x, status, label, cls) => btn(label, () => patch(`${kind}/${x.id}`, { status }).then(reload), cls);
@@ -465,26 +465,6 @@ const VIEWS = {
     const caseItem = c => el('li', { className: c.status === 'off' ? 'off' : '' }, el('strong', { textContent: c.inference }), p('文脈: ' + (c.context || '未記入'), c.context ? '' : 'guess'), c.limits && p('当てはまらない場合: ' + c.limits), p(c.situation, 'note'), c.reasons && p('理由: ' + c.reasons), c.rejected && p('捨てた可能性: ' + c.rejected), c.quote && el('p', {}, el('span', { className: 'you-said', textContent: c.quote })), contextBox(c),
       el('div', { className: 'row' }, c.status === 'candidate' ? set('cases', c, 'active', '私の考えで合っている', 'primary') : c.status === 'active' ? set('cases', c, 'off', '使わない') : set('cases', c, 'active', '使う'), drop('cases', c, c.inference)));
 
-    const stage = el('div');
-    const start = btn('場面を出す', async () => {
-      stage.replaceChildren(p('場面を考えています')); let t;
-      try { t = await newPractice(); } catch (e) { stage.replaceChildren(start); throw e; }
-      const inf = area('何が起きていると思うか'), why = area('そう思う理由'), not = area('考えたけれど捨てた可能性(あれば)'), lim = area('こういう場合なら違う考え方をする(あれば)');
-      stage.replaceChildren(el('p', { className: 'scene', textContent: t.situation }), t.mind ? p('Kuraは、あなたの答えの予想をもう書き終えています。答えたあとに見せます。', 'note') : p(t.total ? `今ある記録${t.total}件に、この場面と文脈が合うものはありません。今回は予想せず、新しい実例として記録します。` : '記録がたまると、文脈の合う場面でKuraがあなたの答えを予想し始めます。', 'note'), inf, why, not, lim,
-        el('div', { className: 'row' }, btn('答える', async () => {
-          if (!inf.value.trim()) return inf.focus();
-          const mine = { inference: inf.value, reasons: why.value, rejected: not.value, limits: lim.value };
-          await savePractice(t, mine);
-          if (!t.mind) return reload();
-          const order = Math.random() < .5 ? ['mind', 'base'] : ['base', 'mind'];
-          const judge = (label, v) => btn(label, async () => { await savePractice(t, mine, v); await reload();
-            status(v === 'mind' ? 'あなたの記録を使った予想でした' : v === 'base' ? '記録を使わない予想でした' : '判定を保存しました'); });
-          stage.replaceChildren(el('p', { className: 'scene', textContent: t.situation }), p('あなたの答え: ' + mine.inference), el('div', { className: 'guesses' }, ...order.map((k, i) => el('div', {}, el('h3', { textContent: `予想${'AB'[i]}` }), el('div', { className: 'body', innerHTML: md(t[k]) })))),
-            p('考え方があなたに近いのはどちらですか。片方だけが、あなたの記録を見て書かれています。'), el('div', { className: 'row' }, judge('Aが近い', order[0]), judge('Bが近い', order[1]), judge('同じくらい', 'same'), judge('どちらも違う', 'neither')));
-        }, 'primary'), btn('別の場面にする', () => start.onclick({ currentTarget: start }))));
-    }, 'primary');
-    stage.append(start);
-    const s = area('どんな状況だったか'), i = area('どう推論したか'), r = area('理由'), x = area('捨てた可能性(あれば)'), cx = area('どんな場・立場・目的での考えか'), li = area('当てはまらない場合(あれば)');
     const tt = el('input', { placeholder: '題名', ariaLabel: '文章の題名' }), tn = el('input', { placeholder: '補足(いつ、誰に向けて書いたかなど。なくても可)', ariaLabel: '文章の補足' }), tb = area('文章をそのまま貼り付けてください。対話なら、自分の言葉を「私｜」、相手を「相手｜」、AIを「AI｜」で始めると、誰の言葉か見分けます', '');
     const tf = el('input', { type: 'file', accept: '.txt,.md,.pdf', multiple: true, ariaLabel: '文章のファイル', onchange: async () => { try { for (const f of tf.files) await post('texts/' + uid(), { title: f.name.replace(/\.\w+$/, ''), body: (await readFile(f, status)).text }); status(''); await reload(); } catch (e) { showError(e); } } });
     const textItem = t => el('li', { className: t.status === 'off' ? 'off' : '' }, el('strong', { textContent: t.title }), p(`${t.body.length.toLocaleString()}字${t.note ? '、' + t.note : ''}${t.status === 'off' ? '(使っていません)' : ''}`, 'note'), el('details', { className: 'note' }, el('summary', { textContent: '原文を読む' }), el('div', { className: 'outline', textContent: t.body })),
@@ -496,7 +476,7 @@ const VIEWS = {
       for (const x of list) { const k = x.src.startsWith('c:') ? 'c' : x.src; by.set(k, [...(by.get(k) || []), x]); }
       const next = now.filter(t => t.status === 'active').map(t => ({ t, n: exchanges(t.body).length })).find(x => x.t.learned < x.n), used = list.filter(x => x.status === 'active').length;
       const item = x => el('li', { className: x.status === 'off' ? 'off' : '' }, p(`${WHO[x.who] || x.who}: ${x.part}`, 'note'), el('p', {}, el('span', { className: 'you-said', textContent: x.reply })), x.diff && p(`どう違ったか(Kuraの読み取り): ${x.diff}`, 'guess'), el('div', { className: 'row' }, btn(x.status === 'off' ? '使う' : '組が違うので使わない', async () => { await patch('pairs/' + encodeURIComponent(x.id), { status: x.status === 'off' ? 'active' : 'off' }); await drawLearnt(); })));
-      learnt.replaceChildren(h2(`議論から学んだこと(${used}組)`), p('議論で返した言葉は、全部ここに残り、話すたびに読みます。', 'note'),
+      learnt.replaceChildren(h2(`議論で返した言葉(${used}組)`), p('原文のまま残しています。', 'note'),
         ...[next ? p(`いま学んでいます: 「${next.t.title}」のやり取り ${next.t.learned + 1}/${next.n}`, 'guess') : null].filter(Boolean),
         ...[...by].map(([k, l]) => { const d = el('details', {}, el('summary', { textContent: `${k === 'c' ? 'Kuraとの会話' : `「${l[0].title}」`} ${l.length}組` }), el('ul', { className: 'list' }, ...l.map(item))); d.dataset.src = k; d.open = open.has(k); return d; }));
       if (next) setTimeout(() => learnt.isConnected && drawLearnt().catch(() => {}), 5000);
@@ -529,18 +509,12 @@ const VIEWS = {
         ...(list.length ? [el('div', { className: 'row' }, find, btn('全部消す', async () => { if (await ask(`取り込んだ${list.length}件を、Kuraから全部消します。ChatGPTやClaudeの側には残ります。`, { yes: '全部消す' })) { await del('talks/all'); await drawOutside(); } }, 'danger')), el('ul', { className: 'list' }, ...hit.slice(0, most).map(item)), hit.length > most && btn(`ほかに${hit.length - most}件`, () => drawOutside(most + 100, word))].filter(Boolean) : []));
     };
     await drawOutside();
-    const library = [learnt, h2(`あなたの文章(${texts.length}本)`), p('原文のまま保存します。人の気持ちや迷いごとの相談では、AIがこの全文を読んでから話します。', 'note'), el('ul', { className: 'list' }, ...texts.map(textItem)),
-      el('details', {}, el('summary', { textContent: '文章を足す' }), p('文章は、Googleなどの無料のAIに送って読ませます。提供元の改善に使われることがあるので、出したくない名前や事情は消してから足してください。「使わない」にした文章は送りません。', 'note'), el('div', { className: 'row' }, tt, tn), tb, el('div', { className: 'row' }, btn('原文のまま保存', async () => { await post('texts/' + uid(), { title: tt.value, note: tn.value, body: tb.value }); await reload(); }, 'primary'), 'またはファイルから(PDF、.txt、.md)', tf))];
-    const extra = [p('あなたの推論の実例をためて、「あなたならどう考えるか」を学ばせます。答えが1つに決まらない相談のとき、今の状況と文脈が合う実例だけが使われます。合うものがなければ使いません。'),
-      h2('場面を読んで推論する'), stage,
-      h2('どれくらい似てきたか'), p(judged.length ? `判定${judged.length}回のうち、記録を使った予想が近い ${n('mind')}回、使わない予想が近い ${n('base')}回、同じくらい ${n('same')}回、どちらも違う ${n('neither')}回。${judged.length < 20 ? '20回ほどたまるまでは、偶然の差と区別できません。' : ''}` : 'まだ判定がありません。記録を使った予想と使わない予想を伏せて見比べ、近いほうをあなたが選びます。'),
-      waiting.length && h2(`見つけた推論(確認待ち${waiting.length}件)`), waiting.length && p('会話や、あなたの文章から拾ったものです。言い換えが違うものは「消す」を押してください。認めるまで使いません。', 'note'), waiting.length > 1 && el('div', { className: 'row' }, btn(`残り${waiting.length}件をすべて認める`, async () => { for (const c of waiting) await patch('cases/' + c.id, { status: 'active' }); await reload(); })), waiting.length && el('ul', { className: 'list' }, ...waiting.map(caseItem)),
-      h2(`推論の記録(${active.length}件)`), el('details', {}, el('summary', { textContent: '自分で書き足す' }), cx, s, i, r, x, li, el('div', { className: 'row' }, btn('記録する', async () => {
-        if (!s.value.trim() || !i.value.trim()) throw new Error('状況と推論を書いてください');
-        await post('cases', { cases: [{ situation: s.value, inference: i.value, reasons: r.value, rejected: x.value, context: cx.value, limits: li.value, source: 'manual' }] }); await reload(); }, 'primary'))),
-      el('ul', { className: 'list' }, ...cases.filter(c => c.status !== 'candidate').map(caseItem))].filter(Boolean);
-    const far = await get('progress').catch(() => null);
-    return [far && p(progressText(far) + (far.replies ? '作り直す前に、どの議論を使うかをお見せして確かめます。' : '')), ...library, outside, el('details', {}, el('summary', { textContent: '架空の場面で試す・実例を手で足す(やらなくてよい)' }), ...extra)];
+    const library = [h2(`あなたの文章(${texts.length}本)`), p('原文のまま保存し、ここから考えの道筋を読み取ります。家族や生い立ちの文章からは読み取りません。', 'note'), el('ul', { className: 'list' }, ...texts.map(textItem)),
+      el('details', {}, el('summary', { textContent: '文章を足す' }), p('文章は、Googleなどの無料のAIに送って読ませます。提供元の改善に使われることがあるので、出したくない名前や事情は消してから足してください。「使わない」にした文章は送りません。', 'note'), el('div', { className: 'row' }, tt, tn), tb, el('div', { className: 'row' }, btn('原文のまま保存', async () => { await post('texts/' + uid(), { title: tt.value, note: tn.value, body: tb.value }); await reload(); }, 'primary'), 'またはファイルから(PDF、.txt、.md)', tf)), learnt];
+    // 考えの道筋。返し方ではなく、考えがどう進んだか。話すほど増える
+    const way = w => { const d = el('details', { className: 'way' }, el('summary', { textContent: w.kata || w.when }), ...pathBody(w).slice(w.kata ? 0 : 1), p(`「${w.title}」から。使った回数 ${w.uses}`, 'note'), el('div', { className: 'row' }, btn(w.status === 'off' ? '使う' : '使わない', () => patch('paths/' + w.id, { status: w.status === 'off' ? 'active' : 'off' }).then(reload)))); return el('li', { className: w.status === 'off' ? 'off' : '' }, d); };
+    return [h2(`思考の型と道筋(${ways.filter(w => w.status === 'active').length})`), p('あなたが普通に返したり書いたりした中から、思考法と思考の型を取り出したものです。大事にした基準、着いた結論、あなたの言葉も一緒に残し、Kuraが考えるときに使います。', 'note'),
+      ways.length ? el('ul', { className: 'list' }, ...ways.map(way)) : p('いま読み取っています。少しすると、ここに出ます。', 'note'), ...library, el('details', { className: 'fold' }, el('summary', { textContent: 'ほかのAIとの会話を取り込む' }), outside), cases.length > 0 && el('details', { className: 'fold' }, el('summary', { textContent: `前に記録した推論 ${cases.length}件` }), el('ul', { className: 'list' }, ...cases.map(caseItem)))];
   },
 
   /** その場の通訳。話している途中から、相手の言葉へ、日本語へ、両方向に訳す。 */
@@ -666,7 +640,8 @@ const VIEWS = {
     return [p('選ばずに、下の欄に書くだけで大丈夫です。会話で返すか、調べて作るかは、Kuraが決めます。'),
       h2('言い方の例'), el('div', { className: 'table' }, el('table', {}, ...[['友達の一言が引っかかってる', '2〜3文で返します'], ['それって違うんじゃない？', '議論として受けます。返しは、その場で覚えます'], ['〇〇と〇〇を調べて比較して', '調べてまとめます。画面を閉じても進みます'], ['(YouTubeのリンク) 要点をまとめて', '最後まで見て、時刻つきで答えます'], ['〇〇ができるアプリを作って', '作ったら、その場で使えます'], ['〇〇のレポートを出典つきで書いて', 'Wordで保存できます'], ['毎朝7時に、〇〇を知らせて', '決めた時間に動きます']].map(r => el('tr', {}, ...r.map(t => el('td', { textContent: t })))))),
       h2('困ったとき'),
-      say('返事がずれている', 'そのまま言い返してください。どう違ったのかを確かめてから答え直し、その違いを覚えます。返事の下の「違う」から書くこともできます。'),
+      say('何を学んでいるの？', 'あなたが普通に返すだけで、考えがどう進んだかを、話し終えたあとに読み取ります。思考法、大事にした基準、結論、言葉の選び方を一緒に残し、Kuraが考えるときに使います。「記憶」の「あなたの言葉」で見られます。'),
+      say('返事がずれている', 'そのまま言い返してください。返事の下の「違う」から書くこともできます。'),
       say('声が途切れる、自分の声で止まる', 'イヤホンを使ってください。声の会話はすぐ返すぶん、文字ほど深くは考えません。大事な話は「じっくり考えて返す」を押すか、文字で続けてください。'),
       say('知らせが届かない', '「設定」で通知を入れてください。iPhoneでは、ホーム画面に追加したKuraから押します。止めるときは「予約」の画面から。'),
       say('録音したい', '入力欄の「＋」から「録音する」を押します。その場に出る文字は下書きで、終わってから聞き直してまとめます。録っている間は画面を開いたままにしてください。録音済みのファイルは200MBまで渡せます。'),

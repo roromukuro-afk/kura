@@ -57,7 +57,7 @@ export async function tryApp(env, { name, steps = [], ask = '', round = 1 }, loc
   let view = '';
   try { // 作ったAIとは別に、画像だけを見せて直す所を挙げさせる
     const content = [{ type: 'text', text: JUDGE({ ask: ask.slice(0, 2000), name, round, steps: todo.length, facts: list }) }, ...shots.map(([, url]) => ({ type: 'image_url', image_url: { url } }))];
-    view = (await readStream((await chat(env, local, { make: true, vision: true, think: 'medium', wait: 40, messages: [{ role: 'user', content }] })).body)).text.trim();
+    view = (await readStream((await chat(env, local, { vision: true, think: 'medium', wait: 40, messages: [{ role: 'user', content }] })).body)).text.trim();
   } catch (e) { console.warn('見た目の点検', e.message); }
   const must = [...facts.keys()].some(x => /はみ出|読みにくい|グラデーション|並んでいる|地が暗い|飾りの記号|12px未満/.test(x)), clean = !must && /^[「『*\s]*合格/.test(view) && !bad.length && !did.some(d => /見つからない/.test(d));
   return { ok: clean, shots: ids.map((id, i) => ({ id, did: shots[i][0] })), text: `# 動き\n${bad.length ? '誤りが出た:\n' + bad.slice(0, 6).map(e => '- ' + e).join('\n') : '誤りは出なかった'}${did.length ? '\n' + did.map(d => '- ' + d).join('\n') : ''}\n\n# 測って分かったこと\n${list}\n\n# 別の目で画面を見た結果\n${view || '(見る役のAIが混んでいたので、上の結果だけで判断する)'}\n\n# 画面に出ていた文字\n${text.slice(0, 2500)}` };

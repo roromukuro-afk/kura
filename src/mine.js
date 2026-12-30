@@ -53,16 +53,21 @@ async function narrow(env, all, text, draft) {
     return all.map((r, i) => { const v = have.has(refs[i]) && unpack(have.get(refs[i])); return [v ? Math.max(...q.map(x => similarity(x, v))) : -1, r]; }).sort((a, b) => b[0] - a[0]).slice(0, NEAR).map(x => x[1]);
   } catch (e) { console.warn('mine embed', e.message); return plain(); }
 }
+/** 判断だけをするAIに、「はい」の確かさ(0〜1)を、問いの順に答えさせる。どれも答えないときは null。 */
+export async function judge(env, input, asks) {
+  const key = (await getKeys(env)).gemini; if (!key || !asks.length) return null;
+  for (const model of JUDGES) {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/decisions', { method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ model, input, questions: Object.fromEntries(asks.map((instructions, i) => ['r' + (i + 1), { type: 'noul', instructions }])) }) }).catch(() => null); await countUse(env, model);
+    if (!r?.ok) { console.warn('judge', model, r?.status, r && (await r.text()).slice(0, 200)); continue; }
+    const a = (await r.json()).answers || {}; return asks.map((_, i) => a['r' + (i + 1)]?.noul ?? 0);
+  }
+  return null;
+}
 /** 関わる記録を、関わりの強い順に返す。判断できないときは空を返し、仕事は止めない。 */
 export async function pickMine(env, { text, before = '', draft = '' }) {
   const ask = String(text || '').trim().slice(0, 3000), done = String(draft || '').slice(0, 24000), key = (await getKeys(env)).gemini; if (ask.length < 2 || !key) return { list: [], total: 0 };
   const all = await records(env, ask), near = await narrow(env, all, ask, done); if (!near.length) return { list: [], total: all.length };
-  const [how, line] = done ? ASK : ASK_FIRST, body = { input: `ある人がAIに頼みごとをしています。\n\n${before ? `# その前の話\n${String(before).slice(-800)}\n\n` : ''}# 今の頼みごと\n${ask}${done && `\n\n# AIの答えの案\n${done.length > 9000 ? done.slice(0, 6000) + '\n…\n' + done.slice(-3000) : done}`}\n\n# この人が、前にほかの話で言ったこと(その時の相手の言葉と、本人の返し)\n${near.map((r, i) => `記録${i + 1}\n${listing(r)}`).join('\n\n')}`, questions: Object.fromEntries(near.map((_, i) => ['r' + (i + 1), { type: 'noul', instructions: how(i + 1) }])) };
-  for (const model of JUDGES) {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/decisions', { method: 'POST', signal: AbortSignal.timeout(12000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ model, ...body }) }).catch(() => null); await countUse(env, model);
-    if (!r?.ok) { console.warn('mine', model, r?.status, r && (await r.text()).slice(0, 200)); continue; }
-    const a = (await r.json()).answers || {};
-    return { list: near.map((x, i) => ({ kind: x.kind, title: x.title, part: x.part.slice(-1200), reply: x.reply, diff: x.diff || '', p: a['r' + (i + 1)]?.noul ?? 0 })).filter(x => x.p >= line).sort((x, y) => y.p - x.p).slice(0, MOST), total: all.length };
-  }
-  return { list: [], total: all.length, failed: true };
+  const [how, line] = done ? ASK : ASK_FIRST, a = await judge(env, `ある人がAIに頼みごとをしています。\n\n${before ? `# その前の話\n${String(before).slice(-800)}\n\n` : ''}# 今の頼みごと\n${ask}${done && `\n\n# AIの答えの案\n${done.length > 9000 ? done.slice(0, 6000) + '\n…\n' + done.slice(-3000) : done}`}\n\n# この人が、前にほかの話で言ったこと(その時の相手の言葉と、本人の返し)\n${near.map((r, i) => `記録${i + 1}\n${listing(r)}`).join('\n\n')}`, near.map((_, i) => how(i + 1)));
+  if (!a) return { list: [], total: all.length, failed: true };
+  return { list: near.map((x, i) => ({ kind: x.kind, title: x.title, part: x.part.slice(-1200), reply: x.reply, diff: x.diff || '', p: a[i] })).filter(x => x.p >= line).sort((x, y) => y.p - x.p).slice(0, MOST), total: all.length };
 }

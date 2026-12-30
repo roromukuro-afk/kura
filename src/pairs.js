@@ -20,13 +20,6 @@ export async function pickPairs(env, query, limit = 60000) {
   return { list: all.filter((_, i) => keep.has(i)), more: all.length - keep.size };
 }
 
-/** Kuraとの議論を、会話ごとに両方の言葉で返す。新しい会話から、会話の途中では切らずに、入る分だけ。 */
-export async function pickDebates(env, conv, limit = 30000) {
-  const { results } = await env.DB.prepare("SELECT m.conv, m.role, m.content, json_extract(m.meta,'$.theme') theme, c.title, (SELECT group_concat(p.diff,' / ') FROM pairs p WHERE p.src='c:'||m.conv AND p.turn=m.n AND p.status='active' AND p.diff<>'') diff FROM messages m JOIN conversations c ON c.id=m.conv WHERE m.conv<>? AND m.role IN ('user','assistant') AND m.content<>'' AND json_extract(m.meta,'$.tool_calls') IS NULL AND EXISTS (SELECT 1 FROM pairs p WHERE p.src='c:'||m.conv AND p.status='active') ORDER BY c.updated DESC, m.n LIMIT 600").bind(conv || '').all(), by = new Map();
-  for (const r of results) by.set(r.conv, { title: r.title, rows: [...(by.get(r.conv)?.rows || []), { role: r.role, content: r.content, ...(r.theme && { theme: true }), ...(r.diff && { diff: r.diff }) }] });
-  let size = 0; return [...by.values()].filter(d => { const n = d.rows.reduce((a, r) => a + r.content.length, 0); return size + n <= limit && (size += n); });
-}
-
 /** 専用モデルの訓練に使える返しの数。議論の相手の言葉に、本人が返した回数を数える。中身は出さない。 */
 export async function progress(env) {
   const r = await env.DB.prepare(`SELECT count(DISTINCT p.src||'#'||p.turn) replies, count(DISTINCT p.src) debates ${FROM} AND p.status='active'`).first(), t = await env.DB.prepare(`SELECT count(DISTINCT p.src||'#'||p.turn) n ${FROM} AND p.status='active' AND p.src LIKE 'c:%'`).first();

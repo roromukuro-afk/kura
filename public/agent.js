@@ -2,7 +2,7 @@ import { DESIGN, forScreen } from './looks.js';
 import { get, patch, post, raw, readStream, uid } from './api.js';
 import { mindText, orderText, reactText, relevant, saidText, textsText } from './mind.js';
 import { isCode, lensText, madeFiles, mineFor, mirror, usesLens, wholeOf } from './mirror.js';
-import { catchUp, debatesText, pairsText } from './pairs.js';
+import { catchUp, pairsText } from './pairs.js';
 import { maybeTalk, retorts, talk } from './talk.js';
 import { thinkTogether } from './think.js';
 
@@ -354,9 +354,8 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
   hooks.recalled(memory);
   // 本人の文章と発言は、読むかどうかをAIに任せず必ず渡す。長いので会話の記録には残さない
   const reacts = reactText(mine.reacts || []), orders = orderText(mine.reacts || []);
-  // 人の話では、議論で返した言葉を組で全部渡す。議論のときは、これまでの議論を両方の言葉ごと通しで渡す。相手がどう答え直し、本人が先へ進んだかまで学ぶため
   const tail = [saidText(mine.said), reacts, orders], join = l => l.filter(Boolean).join('\n\n');
-  const own = join([textsText(mine.texts.filter(t => !t.ai || t.near || !t.ready)), pairsText(mine.pairs), ...tail]), flow = join([textsText(mine.texts), debatesText(mine.debates), ...tail]);
+  const own = join([textsText(mine.texts.filter(t => !t.ai || t.near || !t.ready)), pairsText(mine.pairs), ...tail]);
   const names = mode === 'agent' && web ? sitesIn(text) : [], plain = { role: 'system', content: systemPrompt({ mode, web, harness, memory, auto, depth }) + (mode === 'agent' && makes(text) && forScreen(text) ? '\n\n' + DESIGN : '') + (names.length ? `\n\n今回は、次のサイトの中での作業を頼まれています。最初に browse で開いてください: ${names.map(h => `https://${h}/`).join(' ')}` : '') }, system = { ...plain, content: [plain.content, own && OWN, own].filter(Boolean).join('\n\n') };
   // はっきりした用件には、本人の文章を渡さない。関係のない質問のたびに外へ送らず、返事も速くなる。迷うときは渡す
   const theme = !!rows[from].meta?.theme, chatty = theme || maybeTalk(text) || (retorts(text) && !!rows.slice(0, from).findLast(r => r.role === 'assistant' && r.content)?.meta?.talk); let errand = mode === 'agent' || !chatty; const about = needsMine(text) || mine.texts.some(t => t.near), base = () => (errand && !about ? plain : system);
@@ -391,13 +390,15 @@ export async function runTurn({ rows, text, conv, title, mode, web, depth = 'aut
   const link = rows.slice(0, from + 1).filter(r => r.role === 'user').map(r => r.meta?.link || (web && urlsIn(r.content)[0])).findLast(Boolean);
   if (mode === 'chat' && depth !== 'fast' && !model && !did.length && !rows[from].meta.attachments?.length && chatty) {
     const today = new Date().toLocaleString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Tokyo' }), extra = rows.slice(from + 1).find(r => r.role === 'tool' && r.meta.name === 'think_together')?.content;
-    const pack = x => [x && OWN.split('\n\n# 人や気持ちの話で')[0], x, memory?.memories?.length && `# 覚えていること\n${memory.memories.map(m => '- ' + m.text).join('\n')}`, harness && `# 利用者が選んだ思考の型\n${harness.body}`].filter(Boolean).join('\n\n');
-    let r; for (let k = 0; r === undefined; k++) try { r = await talk({ text, rows: rows.slice(0, from + 1), own: pack(own), flow: pack(flow), today, extra, reacts, orders, web, source: link ? () => post('material', { url: link }, signal).catch(e => { if (e.name === 'AbortError') throw e; if (rows[from].meta?.link) throw Object.assign(new Error('リンクを読めませんでした。' + e.message), { fatal: true }); return { url: link, title: '(開けなかったリンク)', text: '(中身を読めなかった。知っているように言わない)' }; }) : undefined }, { signal, hooks }) || null; }
+    const paths = await post('paths/pick', { text }, signal).catch(e => { if (e.name === 'AbortError') throw e; console.warn('道筋', e.message); return []; }), near = mine.texts.filter(t => t.near);
+    const memo = [memory?.memories?.length && `# 覚えていること(関係するものだけ使う)\n${memory.memories.map(m => '- ' + m.text).join('\n')}`, orders, harness && `# 利用者が選んだ思考の型\n${harness.body}`].filter(Boolean).join('\n\n');
+    let r; for (let k = 0; r === undefined; k++) try { r = await talk({ text, rows: rows.slice(0, from + 1), paths, about: near.length ? textsText(near) : '', memory: memo, today, extra, web, deep: depth === 'deep', source: link ? () => post('material', { url: link }, signal).catch(e => { if (e.name === 'AbortError') throw e; if (rows[from].meta?.link) throw Object.assign(new Error('リンクを読めませんでした。' + e.message), { fatal: true }); return { url: link, title: '(開けなかったリンク)', text: '(中身を読めなかった。知っているように言わない)' }; }) : undefined }, { signal, hooks }) || null; }
     catch (e) { if (signal?.aborted || e.name === 'AbortError' || e.fatal) throw e; console.warn('talk', e.message); if (k) throw Object.assign(new Error('AIが混んでいて、考えを最後までまとめられませんでした。少し待って、もう一度送ってください'), { status: 503 }); hooks.restart?.(); }
     if (r === null) errand = true;
-    // 議論で返された言葉は、その場で学ぶ。どの答えの、どの文への返しかと一緒に残す
-    if (r?.part) await post('pairs', { src: 'c:' + conv, turn: rows[from].n, who: 'Kura', items: [{ part: r.part, reply: text, guess: (rows.slice(0, from).findLast(x => x.role === 'assistant' && x.content)?.meta.expect || []).join(' / '), diff: r.diff || '' }] }, signal).catch(e => console.warn('pair', e.message));
-    if (r) return save('assistant', r.text, { ...(r.think && { think: r.think, digest: r.think }), ...(r.kind && { kind: r.kind }), ...(r.how && { how: true }), ...(r.expect?.length && { expect: r.expect }), model: r.model, ...(r.by && { by: r.by }), ...(r.sources?.length && { sources: r.sources }), talk: true, own: mine.texts.length, used: memory?.memories?.length || 0, past: memory?.past?.length || 0 });
+    if (r) {
+      if (r.used?.length) post('paths/used', { ids: r.used.map(p => p.id) }).catch(() => {});
+      return save('assistant', r.text, { ...(r.think && { think: r.think, digest: r.think }), ...(r.kind && { kind: r.kind }), ...(r.how && { how: true }), model: r.model, ...(r.sources?.length && { sources: r.sources }), ...(r.used?.length && { paths: r.used.map(({ id, title, kata, when, steps, stance, reached, quotes }) => ({ id, title, kata, when, steps, stance, reached, quotes })) }), talk: true, used: memory?.memories?.length || 0, past: memory?.past?.length || 0 });
+    }
     hooks.restart?.();
   }
   // 議論や「私の〜」の話には、本人の言葉をもう渡してある。それ以外の全部の仕事には、関わるものだけを選んで渡す。途中で区切れても、選び直さない

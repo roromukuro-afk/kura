@@ -73,9 +73,6 @@ export async function lesson(opts) {
   await post('pairs', { src: job.src, turn: job.turn, who: job.who, items: await align(job, opts), learned: job.turn + 1 }); return true;
 }
 
-/** Kuraとの過去の議論を、両方の言葉ごと、起きた順に渡す。どう答え直したら先へ進んだかは、組だけでは分からないため。 */
-export const debatesText = list => (list?.length ? `# Kuraとのこれまでの議論(両方の言葉。起きた順)\nKuraの答えは、本人の考えではない。\n\n${list.map(d => `## 「${d.title}」\n${d.rows.map(r => `${r.theme ? '画面から選んだテーマ(本人の言葉ではない)' : r.role === 'user' ? '本人' : 'Kura'}: ${r.content}${r.diff ? `\n(どう違ったか: ${r.diff})` : ''}`).join('\n\n')}`).join('\n\n')}` : '');
-
 /** 学んだ組を、議論ごと、やり取りの順に並べて渡す。どの場面でも、選ばずに全部渡す。more は、長さの都合で渡せなかった数。 */
 export function pairsText({ list = [], more = 0 } = {}) {
   if (!list.length) return ''; let i = 0; const by = new Map();

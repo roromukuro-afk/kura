@@ -3,10 +3,12 @@ import { decide, isQuiet, learn, platform, runTurn } from '../public/agent.js';
 import { setTransport } from '../public/api.js';
 import { merge } from '../public/live.js';
 import { lesson } from '../public/pairs.js';
+import { draw } from '../public/paths.js';
 import { closeBrowser } from './browser.js';
 import { route } from './index.js';
 import { notify } from './push.js';
 import { hub, leave, startRun } from './runs.js';
+import { startLessons } from './pairs.js';
 import { nextAt } from './schedule.js';
 import { extractText, runCode } from './server-tools.js';
 import { HttpError, json } from './util.js';
@@ -80,7 +82,11 @@ export class Runner extends DurableObject {
   async teach() {
     this.connect(); const tries = await this.ctx.storage.get('lessons');
     try {
-      for (let i = 0; i < 3; i++) if (!await lesson({ signal: AbortSignal.timeout(90e3) })) { await this.ctx.storage.delete('lessons'); return; }
+      for (let i = 0; i < 3; i++) if (!await lesson({ signal: AbortSignal.timeout(90e3) })) {
+        // 返しを組に分け終えたら、考えの道筋を1つずつ取り出す。会話から取れたときは、開いている画面にも知らせる
+        const got = await draw({ signal: AbortSignal.timeout(150e3) }); if (!got) { await this.ctx.storage.delete('lessons'); return; }
+        if (got.list.length && got.src.startsWith('c:')) await hub(this.env)?.push(got.src.slice(2), [['learned', got.list.map(p => ({ text: `考えの道筋: ${p.when}` }))]]); break;
+      }
       await this.ctx.storage.put('lessons', 0); await this.ctx.storage.setAlarm(Date.now() + 1000);
     } catch (e) { // 無料枠が切れたときは、戻るまで間を空けて待つ
       console.warn('lesson', e.message); if (tries >= 40) return this.ctx.storage.delete('lessons');
@@ -91,7 +97,7 @@ export class Runner extends DurableObject {
   /** 会話が落ち着いてから、まとめて1回だけ学ぶ。端末がいくつ開いていても重複しない。 */
   async study({ conv, tries = 0 }) {
     this.connect(); await this.ctx.storage.delete('idle');
-    try { const added = await learn(conv); if (added.length) await hub(this.env)?.push(conv, [['learned', added]]); }
+    try { const added = await learn(conv); if (added.length) await hub(this.env)?.push(conv, [['learned', added]]); await startLessons(this.env)?.catch(() => {}); } // 普通に話したあと、裏で考えの道筋を取り出す
     catch (e) {
       console.warn('learn', e.message);
       if (tries < 3) { await this.ctx.storage.put('idle', { conv, tries: tries + 1 }); await this.ctx.storage.setAlarm(Date.now() + 600e3 * (tries + 1)); }

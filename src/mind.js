@@ -1,6 +1,6 @@
 import { terms } from './memory.js';
 import { exchanges } from '../public/pairs.js';
-import { pickDebates, pickPairs } from './pairs.js';
+import { pickPairs } from './pairs.js';
 import { HttpError } from './util.js';
 
 const cut = (v, n) => String(v ?? '').trim().slice(0, n);
@@ -14,7 +14,7 @@ export async function think(env, { query, conv = '', limit = 40 }) {
   if (long.length) add(await env.DB.prepare(`SELECT ${cols} FROM cases_fts f JOIN cases c ON c.n=f.rowid WHERE cases_fts MATCH ? AND c.status='active' ORDER BY bm25(cases_fts) LIMIT ?`)
     .bind(long.map(t => `"${t.replace(/"/g, '""')}"`).join(' OR '), limit / 2).all());
   add(await env.DB.prepare(`SELECT ${cols} FROM cases c WHERE c.status='active' ORDER BY c.n DESC LIMIT ?`).bind(limit).all());
-  return { cases: [...found.values()], texts: await pickTexts(env, query), pairs: await pickPairs(env, query), debates: await pickDebates(env, conv), said: await pickSaid(env, long, conv), reacts: await pickReacts(env) };
+  return { cases: [...found.values()], texts: await pickTexts(env, query), pairs: await pickPairs(env, query), said: await pickSaid(env, long, conv), reacts: await pickReacts(env) };
 }
 
 /** 本人がその時々に実際に言ったことを、日時つき・原文のまま返す。何に対して言ったのかが分かるよう、直前のKuraの答えを必ず付ける。話題の近いものと最近のもの。 */
