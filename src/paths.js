@@ -2,7 +2,7 @@
 import { homely, judge } from './mine.js';
 import { HttpError } from './util.js';
 
-const SIZE = 12000, FEW = 40, MOST = 24, REST = 120e3;
+const SIZE = 12000, FEW = 40, MOST = 24, REST = 120e3, V = 'v3:'; // V は読み取り方の版。変えると、全部の記録を新しい読み取り方で読み直す
 const str = (v, n) => String(v ?? '').trim().slice(0, n), hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s)))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
 /** 長い記録を、相手の言葉から始まる切れ目で分ける。言葉は変えない。 */
 export function segments(body, size = SIZE) {
@@ -24,11 +24,11 @@ export async function nextPath(env) {
   const db = env.DB, had = new Map((await db.prepare('SELECT key, mark FROM drawn').all()).results.map(r => [r.key, r.mark]));
   for (const t of (await db.prepare("SELECT id, title, body FROM texts WHERE status='active' ORDER BY created").all()).results) {
     if (homely(t.title + t.body.slice(0, 1500))) continue;
-    for (const [seg, body] of segments(t.body).entries()) { const key = `t:${t.id}:${seg}`, mark = 'v2:' + await hash(body); if (had.get(key) !== mark) return { src: 't:' + t.id, seg, key, mark, title: t.title, body, katas: await katas(env) }; }
+    for (const [seg, body] of segments(t.body).entries()) { const key = `t:${t.id}:${seg}`, mark = V + await hash(body); if (had.get(key) !== mark) return { src: 't:' + t.id, seg, key, mark, title: t.title, body, katas: await katas(env) }; }
   }
   // 会話は、落ち着いてから読む。続きを話したら、もう一度はじめから読んで、道筋をつなげ直す
   for (const c of (await db.prepare("SELECT c.id, c.title, max(m.n) last, max(m.created) at FROM conversations c JOIN messages m ON m.conv=c.id AND m.role='user' AND m.meta NOT LIKE '%\"auto\":true%' GROUP BY c.id HAVING at<? ORDER BY last DESC LIMIT 60").bind(Date.now() - REST).all()).results) {
-    const key = 'c:' + c.id, mark = 'v2:' + c.last; if (had.get(key) === mark) continue;
+    const key = 'c:' + c.id, mark = V + c.last; if (had.get(key) === mark) continue;
     const rows = (await db.prepare("SELECT role, content, json_extract(meta,'$.theme') theme, json_extract(meta,'$.tool_calls') tools FROM messages WHERE conv=? AND role IN ('user','assistant') ORDER BY n").bind(c.id).all()).results, body = talkBody(rows);
     if (!body || homely(rows.filter(r => r.role === 'user').map(r => r.content).join('\n').slice(0, 3000))) { await db.prepare('INSERT OR REPLACE INTO drawn VALUES (?,?,?)').bind(key, mark, Date.now()).run(); continue; }
     return { src: 'c:' + c.id, seg: 0, key, mark, title: c.title, body, katas: await katas(env) };
@@ -38,9 +38,9 @@ export async function nextPath(env) {
 /** 取り出した道筋を置く。同じ記録をもう一度読んだときは、前の道筋と入れ替える。本人が「使わない」にしたものは残す。 */
 export async function savePaths(env, { src, seg = 0, key, mark, list }) {
   if (!/^[tc]:./.test(src || '') || !key || !mark) throw new HttpError(400, '道筋の形が違います');
-  const good = (Array.isArray(list) ? list : []).map(p => ({ kata: str(p.kata, 60), stance: str(p.stance, 400), when: str(p.when, 300), steps: [].concat(p.steps || []).map(s => str(s, 400)).filter(Boolean).slice(0, 8), reached: str(p.reached, 400), quotes: [].concat(p.quotes || []).map(q => str(q, 160)).filter(Boolean).slice(0, 4) })).filter(p => p.when && p.steps.length > 1).slice(0, 4), now = Date.now();
+  const good = (Array.isArray(list) ? list : []).map(p => ({ kata: str(p.kata, 60), stance: str(p.stance, 400), when: str(p.when, 300), steps: [].concat(p.steps || []).map(s => str(s, 400)).filter(Boolean).slice(0, 8), reached: str(p.reached, 400), quotes: [].concat(p.quotes || []).map(q => str(q, 160)).filter(Boolean).slice(0, 4), turns: [].concat(p.turns || []).map(t => ({ head: str(t?.head, 60), stop: [].concat(t?.stop || []).map(s => str(s, 200)).filter(Boolean).slice(0, 5), steps: [].concat(t?.steps || []).map(s => str(s, 400)).filter(Boolean).slice(0, 5) })).filter(t => t.head && t.steps.length).slice(0, 30) })).filter(p => p.when && p.steps.length > 1).slice(0, 4), now = Date.now();
   const off = new Set((await env.DB.prepare("SELECT quotes FROM paths WHERE src=? AND seg=? AND status='off'").bind(src, seg).all()).results.map(r => r.quotes)), add = good.filter(p => !off.has(JSON.stringify(p.quotes)));
-  await env.DB.batch([env.DB.prepare("DELETE FROM paths WHERE src=? AND seg=? AND status='active'").bind(src, seg), ...add.map(p => env.DB.prepare('INSERT INTO paths (id,src,seg,whenever,steps,reached,quotes,created) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(), src, seg, p.when, JSON.stringify({ kata: p.kata, stance: p.stance, steps: p.steps }), p.reached, JSON.stringify(p.quotes), now)), env.DB.prepare('INSERT OR REPLACE INTO drawn VALUES (?,?,?)').bind(key, mark, now)]);
+  await env.DB.batch([env.DB.prepare("DELETE FROM paths WHERE src=? AND seg=? AND status='active'").bind(src, seg), ...add.map(p => env.DB.prepare('INSERT INTO paths (id,src,seg,whenever,steps,reached,quotes,created) VALUES (?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(), src, seg, p.when, JSON.stringify({ kata: p.kata, stance: p.stance, steps: p.steps, turns: p.turns }), p.reached, JSON.stringify(p.quotes), now)), env.DB.prepare('INSERT OR REPLACE INTO drawn VALUES (?,?,?)').bind(key, mark, now)]);
   return { added: add.length };
 }
 const FROM = "FROM paths p LEFT JOIN texts t ON p.src='t:'||t.id LEFT JOIN conversations c ON p.src='c:'||c.id WHERE (t.status='active' OR c.id IS NOT NULL)"; // 使わないにした文章と、消した会話の道筋は出さない

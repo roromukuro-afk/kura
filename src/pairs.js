@@ -23,7 +23,9 @@ export async function pickPairs(env, query, limit = 60000) {
 /** 専用モデルの訓練に使える返しの数。議論の相手の言葉に、本人が返した回数を数える。中身は出さない。 */
 export async function progress(env) {
   const r = await env.DB.prepare(`SELECT count(DISTINCT p.src||'#'||p.turn) replies, count(DISTINCT p.src) debates ${FROM} AND p.status='active'`).first(), t = await env.DB.prepare(`SELECT count(DISTINCT p.src||'#'||p.turn) n ${FROM} AND p.status='active' AND p.src LIKE 'c:%'`).first();
-  return { replies: r.replies, debates: r.debates, here: t.n, goal: 50, ideal: 100 };
+  // 考えまで読み取れた返し。学習では、返しの前に、この考えを付けて学ばせる(model/prep.mjs)
+  const w = await env.DB.prepare("SELECT count(DISTINCT p.src||'#'||json_extract(j.value,'$.head')) n FROM paths p LEFT JOIN texts x ON p.src='t:'||x.id LEFT JOIN conversations c ON p.src='c:'||c.id, json_each(iif(json_type(p.steps)='object', p.steps, '{}'), '$.turns') j WHERE p.status='active' AND (x.status='active' OR c.id IS NOT NULL)").first();
+  return { replies: r.replies, debates: r.debates, here: t.n, thought: Math.min(w.n, r.replies), goal: 50, ideal: 100 };
 }
 
 /** 次に組に分けるやり取り。なければ空。 */

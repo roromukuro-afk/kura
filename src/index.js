@@ -264,6 +264,8 @@ export async function route(req, env, url, local) {
 }
 
 export default {
+  /** 毎日1回、読み残した記録があれば読む。無料枠が切れて止まった分と、読み取り方を変えた分を、本人が話すのを待たずに片づける。 */
+  async scheduled(_, env) { await startLessons(env); },
   async fetch(req, env) {
     const url = new URL(req.url), local = ['localhost', '127.0.0.1'].includes(url.hostname);
     try {

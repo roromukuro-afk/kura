@@ -654,12 +654,19 @@ test('会話の途中で考えが切れても、同じ流れでやり直し、�
 });
 test('考えの道筋: 本人の言葉が記録にあるものだけを残し、普通に返した会話から取り出す', async () => {
   const { readMull, readPaths, PULL } = await import('../public/paths.js'), { segments, talkBody } = await import('../src/paths.js'), { carries, lensFor } = await import('../src/llm.js'), { pathsText } = await import('../public/paths.js');
-  const body = 'AI｜足の速い人です。\n\n私｜速いか遅いかって、どこで線を引くの？', good = { kata: '置いて壊す', when: 'い', steps: ['a', 'b'], stance: 'd', reached: 'c', quotes: ['速いか遅いかって、どこで線を引くの'] };
+  const body = 'AI｜足の速い人です。\n\n私｜速いか遅いかって、どこで線を引くの？', good = { kata: '置いて壊す', when: 'い', steps: ['a', 'b'], stance: 'd', reached: 'c', quotes: ['速いか遅いかって、どこで線を引くの'], turns: [] };
   assert.deepEqual(readPaths('はい ' + JSON.stringify([good, { ...good, quotes: ['言っていない言葉です'] }, { ...good, steps: ['a'] }]), body), [good]); assert.equal(readPaths('崩れた', body), null); assert.deepEqual(readPaths('[]', body), []);
-  for (const w of ['思考法と思考の型', '着いた結論', '好みが表れている所', '言葉の選び方が表れている所']) assert.ok(PULL.includes(w), w); // 思考を真ん中に、結論、好み、言葉も一緒に取る
+  // 返しごとの考え。相手の言葉を本人の返しとして数えず、作られた引用は外し、同じ返しは1回だけ
+  const { readTurns } = await import('../public/paths.js'), T = { head: '速いか遅いかって、どこで', stop: ['足の速い人'], steps: ['線がない'] };
+  assert.deepEqual(readTurns([T, T, { ...T, head: '足の速い人です' }, { head: '言っていない返しです', steps: ['a'] }, { ...T, steps: [] }], body), [T]); assert.deepEqual(readTurns([{ ...T, stop: ['言われていないこと', '足の速い人'] }], body)[0].stop, ['足の速い人']); assert.deepEqual(readTurns(undefined, body), []);
+  for (const w of ['思考法と思考の型', '着いた結論', '好みが表れている所', '言葉の選び方が表れている所', '強さを原文に合わせる']) assert.ok(PULL.includes(w), w); // 思考を真ん中に、結論、好み、言葉も一緒に取る
   for (const w of ['型: 置いて壊す', '大事にした基準: d', '着いた結論: c']) assert.ok(pathsText([good]).includes(w), w);
   assert.deepEqual(readMull('{"paths":[2],"reply":"a\nb"}').paths, [2]); assert.equal(readMull('{"first":"x" "reply":"だめな形"').reply, 'だめな形'); assert.equal(readMull('ふつうの文').reply, 'ふつうの文'); assert.equal(readMull('{"paths":[1],').reply, '');
   const long = ['AI｜あ', '私｜い', 'AI｜' + 'う'.repeat(30), '私｜え'].join('\n\n'); assert.deepEqual(segments(long, 20).map(x => x.slice(0, 4)), ['AI｜あ', 'AI｜う']); assert.ok(segments(long, 20)[0].includes('私｜い')); // 相手の言葉と返しは離さない
   const U = (content, theme) => ({ role: 'user', content, theme }), A = (content, tools) => ({ role: 'assistant', content, tools }); assert.equal(talkBody([U('天気は？'), A('晴れです')]), ''); assert.equal(talkBody([U('席取りは悪い？', 1), A('悪くない'), U('座れない人は座れないままだよね')]), '(画面から選んだテーマ。本人の言葉ではない) 席取りは悪い？\n\nAI｜悪くない\n\n私｜座れない人は座れないままだよね');
   const list = [{ role: 'system', content: '頭\n' + pathsText([{ ...good, title: 't' }]) + '続き' }]; assert.match(lensFor(list, 'gemini-4-hydrogen')[0].content, /いつ: い/); assert.ok(!lensFor(list, 'gemini-4-hydrogen')[0].content.includes('<!--')); assert.equal(lensFor(list, 'gemini-3.5-flash-lite')[0].content, '頭\n続き'); assert.ok(carries('gpt-6.3-astra') && !carries('gpt-6-luna'));
+});
+
+test('毎日の時刻に、読み残した記録の読み取りを始める', async () => {
+  const { default: app } = await import('../src/index.js'), hit = []; await app.scheduled({}, { RUNNER: { idFromName: n => n, get: n => ({ school: async () => hit.push(n) }) } }); assert.deepEqual(hit, ['school']);
 });

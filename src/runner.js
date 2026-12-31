@@ -84,13 +84,13 @@ export class Runner extends DurableObject {
     try {
       for (let i = 0; i < 3; i++) if (!await lesson({ signal: AbortSignal.timeout(90e3) })) {
         // 返しを組に分け終えたら、考えの道筋を1つずつ取り出す。会話から取れたときは、開いている画面にも知らせる
-        const got = await draw({ signal: AbortSignal.timeout(150e3) }); if (!got) { await this.ctx.storage.delete('lessons'); return; }
+        const got = await draw({ signal: AbortSignal.timeout(480e3) }); if (!got) { await this.ctx.storage.delete('lessons'); return; }
         if (got.list.length && got.src.startsWith('c:')) await hub(this.env)?.push(got.src.slice(2), [['learned', got.list.map(p => ({ text: `考えの道筋: ${p.when}` }))]]); break;
       }
       await this.ctx.storage.put('lessons', 0); await this.ctx.storage.setAlarm(Date.now() + 1000);
     } catch (e) { // 無料枠が切れたときは、戻るまで間を空けて待つ
-      console.warn('lesson', e.message); if (tries >= 40) return this.ctx.storage.delete('lessons');
-      await this.ctx.storage.put('lessons', tries + 1); await this.ctx.storage.setAlarm(Date.now() + Math.min(tries + 1, 6) * 300e3);
+      console.warn('lesson', e.message); if (tries >= 5) return this.ctx.storage.delete('lessons'); // 続けて試すと、本人が会話で使う回数まで減る。残りは、次の会話のあとか、毎日の時刻(src/index.js の scheduled)に読む
+      await this.ctx.storage.put('lessons', tries + 1); await this.ctx.storage.setAlarm(Date.now() + 300e3 * 2 ** tries);
     }
   }
 

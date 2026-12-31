@@ -9,6 +9,7 @@
   "ai": { "binding": "AI" }, // 無料プランの1日10,000単位の範囲。超えると止まるだけで課金はされない
   "browser": { "binding": "BROWSER" }, // 無料プランは1日10分まで。超えると止まるだけで課金はされない
   "version_metadata": { "binding": "VERSION" }, // 公開した版の番号。開いたままの古い画面を新しくするのに使う
+  "triggers": { "crons": ["30 6 * * *"] }, // 日本時間15:30。Geminiの1日分が戻る17:00の前なので、余りで読める
   "workers_dev": true,
   "preview_urls": false,
   "d1_databases": [
